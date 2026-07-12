@@ -1,0 +1,30 @@
+{
+  "id": "00-bootstrap-guidelines",
+  "name": "00-bootstrap-guidelines",
+  "title": "Bootstrap SkillManage Trellis Specs",
+  "description": "Build source-backed frontend, Rust/Tauri, and cross-layer coding specs for the current SkillManage repository",
+  "status": "in_progress",
+  "dev_type": "docs",
+  "scope": "docs",
+  "package": null,
+  "priority": "P1",
+  "creator": "your-name",
+  "assignee": "your-name",
+  "createdAt": "2026-07-12",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    ".trellis/spec/frontend/",
+    ".trellis/spec/rust-tauri/",
+    ".trellis/spec/cross-layer/"
+  ],
+  "notes": "Reuse the Trellis init bootstrap task; keep single-repo mode and derive all guidance from the completed Tauri/Rust + React codebase.",
+  "meta": {}
+}

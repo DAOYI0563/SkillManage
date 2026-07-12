@@ -1,0 +1,84 @@
+# React 组件规范
+
+## 当前组件形态
+
+项目使用具名函数组件与文件内 `Props` 类型：
+
+```tsx
+type Props = {
+  open: boolean
+  busy: boolean
+  onClose: () => void
+  onSavePath: (agent: Agent, path: string) => Promise<void>
+}
+
+export function SystemSettingsDialog(
+  { open, agents, busy, onClose, onSavePath }: Props
+) {
+  // 只维护该对话框的路径草稿、保存状态和局部错误
+}
+```
+
+参考：`frontend/src/components/SkillCard.tsx`、`frontend/src/components/SystemSettingsDialog.tsx`。上例为后者真实签名的换行展示。
+
+## 组件职责
+
+- 组件负责渲染、输入、键盘/鼠标交互和局部展示状态。
+- 父层负责业务用例、Tauri 调用、全局刷新和破坏性确认。
+- `SkillCard` 通过 `onAgentClick`、`onAnalyze`、`onDelete` 上抛意图，不直接调用 `api`。
+- `SystemSettingsDialog` 可维护表单草稿和单行保存状态，但真实保存由 `onSavePath` 完成。
+
+如果组件必须同时知道 Agent、Skill、数据库路径、LLM 配置和多个 command，说明边界过宽，应把业务协调移出组件。
+
+## Props 约定
+
+- 在只有一个组件使用时，使用文件内 `type Props`；不要创建泛化的 `types.ts`。
+- 领域对象从 `frontend/src/api.ts` 或领域 helper 导入，禁止复制一份相似接口。
+- 回调应表达用户意图，而不是暴露 DOM event；例如 `onDelete(group)` 优于 `onClick(event)`。
+- 异步回调用 `Promise<void>` 明确表示等待关系，如 `onSavePath`。
+- 多个互斥值使用联合类型，不使用自由字符串。
+- `busy`、`disabled` 等 pending 状态必须从拥有异步操作的父层传入，叶组件据此禁止重复提交。
+
+## 事件传播
+
+可选择卡片内部还包含按钮和 checkbox。嵌套交互必须阻止冒泡，避免一次点击同时触发父卡片选择：
+
+```tsx
+onClick={(event) => {
+  event.stopPropagation()
+  onAnalyze(group)
+}}
+```
+
+参考 `SkillCard` 的 Agent 图标、AI 分析和删除按钮。只有存在真实嵌套点击语义时才使用 `stopPropagation()`。
+
+## 可访问性
+
+- 优先使用原生 `button`、`input`、`select`。
+- 非原生可点击容器必须同时提供 `role="button"`、`tabIndex={0}`、Enter/Space 键盘处理和可见 focus 样式。
+- Toggle/选择状态使用 `aria-pressed` 或真实 checkbox。
+- 图标按钮必须有 `aria-label` 或有意义的 `title`；装饰性 `<img>` 使用空 `alt`，其可访问名称由外层按钮提供。
+- Dialog 使用 `role="dialog"`、`aria-modal="true"` 和标题关联。参考 `SystemSettingsDialog`。
+- pending 状态下禁用会触发写操作或关闭流程的控件。
+
+## 样式约定
+
+- 使用 `styles.css` 中的全局类和 CSS variables，不在 JSX 中堆叠 inline style。
+- 状态通过语义类组合：`selected`、`lit`、`dim`、`success`、`error`、`path-offline`。
+- 新类名描述组件/状态职责，不使用仅表示颜色的名称作为业务类。
+- 响应式规则与所属组件样式放在同一逻辑区域；当前设置对话框在 `@media (max-width: 900px)` 下折为单列。
+
+## Dialog 与破坏性操作
+
+- Dialog 局部校验和保存错误可以留在 Dialog 内。
+- 删除等破坏性操作由业务容器生成精确路径预览并确认；`SkillCard` 只上抛 `onDelete`。
+- 确认文案必须说明删除文件还是只移除配置。参考 `main.tsx` 的 Skill 删除与 Agent 移除采用不同文案。
+
+## 常见错误
+
+- 在叶组件中导入 `api`，导致视图与 Tauri command 耦合。
+- 复制 DTO 或用可选字段掩盖前后端不一致。
+- 给可点击 `<div>` 只绑定鼠标事件，不提供键盘行为。
+- 忘记 nested button 的 `stopPropagation()`，导致卡片选择状态误切换。
+- 异步期间仍允许多次点击。
+- 把一次性页面片段过早抽成参数众多的“通用组件”。
