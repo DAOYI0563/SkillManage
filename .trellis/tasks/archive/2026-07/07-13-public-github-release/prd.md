@@ -96,14 +96,14 @@
 
 ## 验收标准
 
-- [ ] 根 `.gitignore` 覆盖全部本地秘密、数据库、构建目录、安装产物和渲染生成物；`git check-ignore -v` 能说明每个敏感路径的匹配规则。
-- [ ] 待公开文本中不再出现个人用户名、个人邮箱、本机项目绝对路径、SSH 路径或主机名；保留的路径示例均为通用/虚构 fixture。
-- [ ] README 与“源码仓库不跟踪二进制产物”的实际策略一致。
-- [ ] `npm --prefix frontend run typecheck` 与 `npm --prefix frontend run build` 通过。
-- [ ] `scripts\check-rust-windows.cmd` 在 Windows 工具链下通过 fmt、check、clippy 和全部 Rust tests。
-- [ ] `legacy/python/backend` 的 `uv run --frozen pytest` 通过。
-- [ ] 最终 `git ls-files` 不包含 `.env`、数据库、`artifacts/`、render 生成物、依赖目录、`dist/` 或 `target/`；不存在未经批准的 >10 MB 跟踪文件。
-- [ ] 最终工作树与所有待推送提交通过高置信度 secret scan、个人标识 scan 和绝对路径 scan。
-- [ ] `git log` 显示所有待推送提交的 author/committer 邮箱均为 `57880540+DaoyiWeiwo@users.noreply.github.com`。
-- [ ] `DaoyiWeiwo/SkillManage` 已创建为 public，`origin` 使用 SSH，`master` 已成功推送并设置 upstream。
-- [ ] GitHub 报告的默认分支为 `master`，远端 HEAD 与本地 HEAD SHA 一致。
+- [x] 根 `.gitignore` 覆盖全部本地秘密、数据库、构建目录、安装产物和渲染生成物；`git check-ignore -v` 能说明每个敏感路径的匹配规则。
+- [x] 待公开文本中不再出现个人用户名、个人邮箱、本机项目绝对路径、SSH 路径或主机名；保留的路径示例均为通用/虚构 fixture。
+- [x] README 与“源码仓库不跟踪二进制产物”的实际策略一致。
+- [x] `npm --prefix frontend run typecheck` 与 `npm --prefix frontend run build` 通过。
+- [x] `scripts\check-rust-windows.cmd` 在 Windows 工具链下通过 fmt、check、clippy 和全部 Rust tests。
+- [x] `legacy/python/backend` 的 `uv run --frozen pytest` 通过。
+- [x] 最终 `git ls-files` 不包含 `.env`、数据库、`artifacts/`、render 生成物、依赖目录、`dist/` 或 `target/`；不存在未经批准的 >10 MB 跟踪文件。
+- [x] 最终工作树与所有待推送提交通过高置信度 secret scan、个人标识 scan 和绝对路径 scan。
+- [x] `git log` 显示所有待推送提交的 author/committer 邮箱均为 `57880540+DaoyiWeiwo@users.noreply.github.com`。
+- [x] `DaoyiWeiwo/SkillManage` 已创建为 public，`origin` 使用 SSH，`master` 已成功推送并设置 upstream。
+- [x] GitHub 报告的默认分支为 `master`，远端 HEAD 与本地 HEAD SHA 一致。
