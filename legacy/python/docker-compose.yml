@@ -1,0 +1,32 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    environment:
+      DATA_DIR: /data
+      HOST_HOME: ${HOST_HOME:-/home/skillmanage}
+      HOST_HOME_MOUNT: /host-home
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-60}
+      LLM_CONCURRENCY: ${LLM_CONCURRENCY:-5}
+      LLM_ENV_PATH: /config/.env
+    volumes:
+      - ./data:/data
+      - ./.env:/config/.env
+      - ${HOST_HOME:-/home/skillmanage}:/host-home
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+    environment:
+      VITE_API_BASE: ""
+    depends_on:
+      - backend
+    ports:
+      - "5173:5173"
+    restart: unless-stopped

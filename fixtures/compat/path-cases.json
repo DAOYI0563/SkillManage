@@ -1,0 +1,7 @@
+[
+  {"input":"C:\\Users\\tester\\.codex\\skills","kind":"windows"},
+  {"input":"C:/Users/tester/.claude/skills","kind":"windows"},
+  {"input":"\\\\server\\share\\skills","kind":"unc"},
+  {"input":"\\\\wsl.localhost\\Ubuntu\\home\\tester\\.codex\\skills","kind":"wsl_unc"},
+  {"input":"D:\\工具\\skills","kind":"windows_unicode"}
+]

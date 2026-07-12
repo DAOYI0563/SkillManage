@@ -1,0 +1,7 @@
+<svg role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+  <title>OpenCode</title>
+  <rect width="24" height="24" rx="6" fill="#101828"/>
+  <path d="M8.2 7.1 3.8 12l4.4 4.9 1.55-1.42L6.62 12l3.13-3.48L8.2 7.1Z" fill="#7DD3FC"/>
+  <path d="M15.8 7.1 14.25 8.52 17.38 12l-3.13 3.48 1.55 1.42L20.2 12 15.8 7.1Z" fill="#A78BFA"/>
+  <path d="M13.1 5.5 9.45 18.5h1.95l3.65-13h-1.95Z" fill="#F9FAFB"/>
+</svg>

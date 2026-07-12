@@ -1,0 +1,41 @@
+# environment secrets
+.env
+!.env.example
+
+# local runtime data
+/data/*.db
+/data/*.db-*
+/data/trash/*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.venv-win/
+.pytest_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+dist/
+.vite/
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# packaging
+/build/
+/dist/
+*.spec.bak
+
+/src-tauri/target/
+
+# local release and UI generation outputs
+/artifacts/
+/skillmanage-frontend-render-selected.png
+/skillmanage-frontend-render.png/
+/skillmanage-frontend-render*.prompt.txt
+/skillmanage-frontend-render.metadata.json

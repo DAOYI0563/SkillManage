@@ -1,0 +1,103 @@
+# SkillManage Windows Rust/Tauri 重写 — Progress Tracker
+
+> **Task**: 将现有 Python/Qt/FastAPI 应用重写为 Windows-only Tauri 2 + Rust + React 桌面应用，完整保留功能并支持 Windows、UNC、WSL 与任意 Windows 可访问 Agent 路径。
+> **Started**: 2026-07-11
+> **Last Updated**: 2026-07-12
+> **Mode**: LOCAL_ONLY
+
+## References
+
+- [Project Overview](../analysis/project-overview.md)
+- [Module Inventory](../analysis/module-inventory.md)
+- [Risk Assessment](../analysis/risk-assessment.md)
+- [Task Breakdown](../plan/task-breakdown.md)
+- [Dependency Graph](../plan/dependency-graph.md)
+- [Milestones](../plan/milestones.md)
+
+## Phase Summary
+
+| Phase | Name | Tasks | Done | Progress |
+|---|---|---:|---:|---:|
+| 1 | 契约、基线与 Tauri 骨架 | 5 | 5 | 100% |
+| 2 | 核心领域、SQLite 与路径系统 | 6 | 6 | 100% |
+| 3 | Skill 文件操作与同步引擎 | 6 | 6 | 100% |
+| 4 | LLM、配置与后台任务 | 5 | 5 | 100% |
+| 5 | React UI 接入与产品验收 | 6 | 6 | 100% |
+| 6 | 发行、性能与旧栈退役 | 5 | 5 | 100% |
+
+## Phase Checklist
+
+- [x] Phase 1: 契约、基线与 Tauri 骨架 (5/5) — [details](./phase-1-foundation.md)
+- [x] Phase 2: 核心领域、SQLite 与路径系统 (6/6) — [details](./phase-2-core-data.md)
+- [x] Phase 3: Skill 文件操作与同步引擎 (6/6) — [details](./phase-3-skill-engine.md)
+- [x] Phase 4: LLM、配置与后台任务 (5/5) — [details](./phase-4-llm-jobs.md)
+- [x] Phase 5: React UI 接入与产品验收 (6/6) — [details](./phase-5-ui.md)
+- [x] Phase 6: 发行、性能与旧栈退役 (5/5) — [details](./phase-6-release.md)
+
+## Current Status
+
+**Active Phase**: Complete
+**Active Task**: None
+**Blockers**: None
+
+## Next Steps
+
+1. 使用 `artifacts/SkillManage-0.2.1/` 中的正式产物。
+2. 后续功能开发继续遵循项目级 Rust/Tauri Skill。
+
+## Adaptive Control State
+
+| Phase | Total | Completed | Drift Score | Annotate | Replan | Rescope | Strategy |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 1 | 5 | 5 | 0 | 1 | 2 | 3 | contracts-first |
+| 2 | 6 | 6 | 0 | 2 | 3 | 4 | ports-and-adapters |
+| 3 | 6 | 6 | 0 | 2 | 3 | 4 | compatibility-first |
+| 4 | 5 | 5 | 0 | 1 | 2 | 3 | async-service |
+| 5 | 6 | 6 | 0 | 2 | 3 | 4 | adapter-then-components |
+| 6 | 5 | 5 | 0 | 1 | 2 | 3 | verify-before-retire |
+
+## Task Telemetry Log
+
+| Date | Task | Estimated | Actual | SUPER | Unplanned Deps | Drift Contribution | Notes |
+|---|---|---|---|---:|---:|---:|---|
+| 2026-07-12 | T1.1 | S | S | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T1.2 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T1.3 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T1.4 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T1.5 | S | S | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T2.1 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T2.2 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T2.3 | L | L | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T2.4 | L | L | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T2.5 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T2.6 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T3.1 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T3.2 | L | L | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T3.3 | L | L | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T3.4 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T3.5 | L | L | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T3.6 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T4.1 | L | L | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T4.2 | L | L | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T4.3 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T4.4 | L | L | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T4.5 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T5.1 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T5.2 | L | L | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T5.3 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T5.4 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T5.5 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T5.6 | L | L | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T6.1 | L | L | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T6.2 | L | L | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T6.3 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T6.4 | L | L | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | T6.5 | M | M | 10/10 | 0 | 0 | 验收通过 |
+| 2026-07-12 | 系统设置修改 Skills 路径 | M | M | 10/10 | 0 | 0 | 17/17 IPC 对齐；Windows tests 16 passed；0.2.1 构建与启动验证通过 |
+## Session Log
+
+| Date | Session | Summary |
+|---|---|---|
+| 2026-07-11 | Planning | 完成现状分析、目标架构、33 项执行计划和 LOCAL_ONLY 跟踪骨架 |
+| 2026-07-12 | Implementation | 完成 Rust/Tauri 重写、Windows 构建、迁移/WSL/LLM/安装/性能与安全验证 |
+| 2026-07-12 | Maintenance 0.2.1 | 新增系统设置中的 Agent Skills 路径修改、旧索引清理、新路径自动同步和离线路径保存 |

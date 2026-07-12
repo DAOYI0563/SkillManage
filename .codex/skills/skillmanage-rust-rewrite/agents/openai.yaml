@@ -1,0 +1,4 @@
+interface:
+  display_name: "SkillManage Rust Rewrite"
+  short_description: "执行 SkillManage Windows Tauri/Rust 重写计划"
+  default_prompt: "读取 docs/progress/MASTER.md，并继续执行当前 SkillManage Rust/Tauri 重写任务。"

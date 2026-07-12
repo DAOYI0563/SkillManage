@@ -1,0 +1,547 @@
+import React, { FormEvent, useEffect, useMemo, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Agent, AnalyzeJob, LlmConfig, LlmConfigUpdate, Skill, api } from './api'
+import { SkillCard } from './components/SkillCard'
+import { SystemSettingsDialog } from './components/SystemSettingsDialog'
+import { agentIcon, groupSkills, summarizeUniqueSkills, type SkillGroup } from './skill-groups'
+import './styles.css'
+
+function App() {
+  const [agents, setAgents] = useState<Agent[]>([])
+  const [skills, setSkills] = useState<Skill[]>([])
+  const [llmConfig, setLlmConfig] = useState<LlmConfig | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('all')
+  const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null)
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
+  const [loading, setLoading] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string>('')
+  const [error, setError] = useState<string>('')
+  const [newAgentName, setNewAgentName] = useState('')
+  const [newAgentPath, setNewAgentPath] = useState('')
+  const [llmForm, setLlmForm] = useState<LlmConfigUpdate>({ base_url: '', api_key: '', model: '', timeout: 60, concurrency: 5 })
+  const [analysisJob, setAnalysisJob] = useState<AnalyzeJob | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+
+  const selectedAgent = useMemo(
+    () => agents.find((agent) => agent.id === selectedAgentId) ?? null,
+    [agents, selectedAgentId]
+  )
+  const filteredSkills = useMemo(
+    () => selectedAgentId === null ? skills : skills.filter((skill) => skill.agent_id === selectedAgentId),
+    [skills, selectedAgentId]
+  )
+  const skillGroups = useMemo(() => groupSkills(filteredSkills), [filteredSkills])
+  const categories = useMemo(
+    () => Array.from(new Set(skillGroups.map((group) => group.category))).sort(),
+    [skillGroups]
+  )
+  const visibleGroups = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    return skillGroups.filter((group) => {
+      if (categoryFilter !== 'all' && group.category !== categoryFilter) return false
+      if (!query) return true
+      const haystack = [
+        group.name,
+        group.summary ?? '',
+        group.category,
+        ...group.items.flatMap((item) => [item.agent_name ?? '', item.function_category ?? '', item.function_tags ?? ''])
+      ].join(' ').toLowerCase()
+      return haystack.includes(query)
+    })
+  }, [skillGroups, searchQuery, categoryFilter])
+  const visibleGroupedByCategory = useMemo(() => {
+    return visibleGroups.reduce<Record<string, SkillGroup[]>>((acc, group) => {
+      acc[group.category] = acc[group.category] || []
+      acc[group.category].push(group)
+      return acc
+    }, {})
+  }, [visibleGroups])
+  const selectedGroups = useMemo(
+    () => skillGroups.filter((group) => selectedKeys.has(group.key)),
+    [skillGroups, selectedKeys]
+  )
+  const activeSkillCountByAgent = useMemo(() => {
+    const counts = new Map<number, number>()
+    for (const skill of skills) {
+      if (skill.status !== 'active') continue
+      counts.set(skill.agent_id, (counts.get(skill.agent_id) ?? 0) + 1)
+    }
+    return counts
+  }, [skills])
+  const allVisibleSelected = visibleGroups.length > 0 && visibleGroups.every((group) => selectedKeys.has(group.key))
+
+  async function run(task: () => Promise<void>) {
+    setLoading(true)
+    setError('')
+    setMessage('')
+    try {
+      await task()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function loadAgents() {
+    setAgents(await api.agents())
+  }
+
+  async function loadSkills() {
+    const nextSkills = await api.allSkills('all')
+    setSkills(nextSkills)
+    setSelectedKeys((current) => {
+      const validKeys = new Set(groupSkills(nextSkills).map((group) => group.key))
+      return new Set(Array.from(current).filter((key) => validKeys.has(key)))
+    })
+  }
+
+  async function bootstrap() {
+    const [config, nextAgents, nextSkills] = await Promise.all([
+      api.llmConfig(true),
+      api.agents(),
+      api.allSkills('all')
+    ])
+    setLlmConfig(config)
+    setLlmForm({ base_url: config.base_url || '', api_key: config.api_key || '', model: config.model || '', timeout: config.timeout || 60, concurrency: config.concurrency || 5 })
+    setAgents(nextAgents)
+    setSkills(nextSkills)
+  }
+
+  useEffect(() => {
+    run(bootstrap)
+  }, [])
+
+  useEffect(() => {
+    if (selectedAgentId !== null && !agents.some((agent) => agent.id === selectedAgentId)) {
+      setSelectedAgentId(null)
+    }
+  }, [agents, selectedAgentId])
+
+  useEffect(() => {
+    function clearCardSelectionFromBlankArea(event: MouseEvent) {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (target.closest('.skill-card')) return
+      if (target.closest('button, input, select, textarea, label, a, [role="button"], .settings-dialog')) return
+      setSelectedKeys(new Set())
+    }
+
+    document.addEventListener('click', clearCardSelectionFromBlankArea)
+    return () => document.removeEventListener('click', clearCardSelectionFromBlankArea)
+  }, [])
+
+  function handleSelectAgent(agentId: number | null) {
+    setSelectedAgentId((current) => current === agentId ? null : agentId)
+    clearSelection()
+  }
+
+  function toggleSelect(key: string) {
+    setSelectedKeys((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  function selectVisible() {
+    setSelectedKeys((current) => {
+      const next = new Set(current)
+      for (const group of visibleGroups) next.add(group.key)
+      return next
+    })
+  }
+
+  function clearSelection() {
+    setSelectedKeys(new Set())
+  }
+
+  function toggleVisibleSelection() {
+    if (allVisibleSelected) {
+      setSelectedKeys((current) => {
+        const next = new Set(current)
+        for (const group of visibleGroups) next.delete(group.key)
+        return next
+      })
+    } else {
+      selectVisible()
+    }
+  }
+
+  async function handleSaveLlmConfig(event: FormEvent) {
+    event.preventDefault()
+    await run(async () => {
+      const updated = await api.updateLlmConfig(llmForm)
+      setLlmConfig(updated)
+      setLlmForm({ base_url: updated.base_url || '', api_key: updated.api_key || llmForm.api_key, model: updated.model || '', timeout: updated.timeout || 60, concurrency: updated.concurrency || 5 })
+      setMessage(`LLM 配置已安全保存：${updated.model}`)
+    })
+  }
+
+  async function handleAddAgent(event: FormEvent) {
+    event.preventDefault()
+    if (!newAgentName.trim() || !newAgentPath.trim()) return
+    await run(async () => {
+      const created = await api.addAgent({ name: newAgentName.trim(), skills_path: newAgentPath.trim() })
+      setNewAgentName('')
+      setNewAgentPath('')
+      const result = await api.syncAgent(created.id)
+      setMessage(`已添加并同步 ${created.name}：扫描 ${result.scanned} 个，活跃 ${result.active} 个`)
+      await loadAgents()
+      await loadSkills()
+    })
+  }
+
+  async function handleSyncAll() {
+    setBusy(true)
+    await run(async () => {
+      let removed = 0
+      let offline = 0
+      for (const agent of agents) {
+        const result = await api.syncAgent(agent.id)
+        removed += result.removed
+        if (result.offline) offline += 1
+      }
+      await loadAgents()
+      const nextSkills = await api.allSkills('all')
+      setSkills(nextSkills)
+      setSelectedKeys((current) => {
+        const validKeys = new Set(groupSkills(nextSkills).map((group) => group.key))
+        return new Set(Array.from(current).filter((key) => validKeys.has(key)))
+      })
+      const summary = summarizeUniqueSkills(nextSkills)
+      setMessage(`同步完成：当前共 ${summary.total} 个 skill，使用中 ${summary.active} 个，未使用 ${summary.inactive} 个，移除 ${removed} 条失效记录${offline ? `，${offline} 个路径离线并保留原索引` : ''}`)
+    })
+    setBusy(false)
+  }
+
+  async function analyzeGroups(groups: SkillGroup[]) {
+    for (const group of groups) {
+      for (const skill of group.items) {
+        await api.analyzeSkill(skill.id)
+      }
+    }
+  }
+
+  async function handleAnalyzeAll(refresh = false) {
+    setBusy(true)
+    await run(async () => {
+      let requested = 0
+      let analyzed = 0
+      let failed = 0
+      for (const agent of agents) {
+        const started = await api.startAnalyzeAgentJob(agent.id, refresh)
+        setAnalysisJob(started)
+        let current = started
+        while (!['completed', 'completed_with_errors', 'cancelled'].includes(current.status)) {
+          await new Promise((resolve) => setTimeout(resolve, 250))
+          current = await api.analyzeJob(started.id)
+          setAnalysisJob(current)
+        }
+        requested += current.total
+        analyzed += current.succeeded
+        failed += current.failed
+        if (current.status === 'cancelled') break
+      }
+      setMessage(`AI 分析完成：请求 ${requested} 个，成功 ${analyzed} 个，失败 ${failed} 个`)
+      await loadSkills()
+    })
+    setAnalysisJob(null)
+    setBusy(false)
+  }
+
+  async function handleCancelAnalysis() {
+    if (!analysisJob) return
+    const cancelled = await api.cancelAnalyzeJob(analysisJob.id)
+    setAnalysisJob(cancelled)
+  }
+
+  async function handleAnalyzeGroups(groups: SkillGroup[]) {
+    if (groups.length === 0) return
+    setBusy(true)
+    await run(async () => {
+      await analyzeGroups(groups)
+      setMessage(`已 AI 分析 ${groups.length} 个 skill`)
+      await loadSkills()
+    })
+    setBusy(false)
+  }
+
+  async function handleSetGroupsStatus(groups: SkillGroup[], status: 'active' | 'inactive') {
+    if (groups.length === 0) return
+    setBusy(true)
+    await run(async () => {
+      for (const group of groups) {
+        for (const skill of group.items) {
+          await api.setSkillStatus(skill.id, status)
+        }
+      }
+      setMessage(`已${status === 'active' ? '点亮' : '熄灭'} ${groups.length} 个 skill`)
+      await loadAgents()
+      await loadSkills()
+    })
+    setBusy(false)
+  }
+
+  async function handleEnableMissingAgent(group: SkillGroup, agent: Agent) {
+    const source = group.items.find((item) => item.status === 'active') ?? group.items[0]
+    if (!source) return
+    await run(async () => {
+      await api.enableSkillForAgent(source.id, agent.id)
+      setMessage(`${group.name} 已复制并启用到 ${agent.name}`)
+      await loadAgents()
+      await loadSkills()
+    })
+  }
+
+  async function handleAgentIconClick(group: SkillGroup, agent: Agent) {
+    const existing = group.items.find((item) => item.agent_id === agent.id)
+    if (existing) {
+      await handleToggleSkill(existing)
+    } else {
+      await handleEnableMissingAgent(group, agent)
+    }
+  }
+
+  async function handleToggleSkill(skill: Skill) {
+    const nextStatus = skill.status === 'active' ? 'inactive' : 'active'
+    await run(async () => {
+      await api.setSkillStatus(skill.id, nextStatus)
+      setMessage(`${skill.agent_name || 'Agent'} / ${skill.name} 已${nextStatus === 'active' ? '点亮' : '熄灭'}`)
+      await loadAgents()
+      await loadSkills()
+    })
+  }
+
+  async function handleDeleteGroups(groups: SkillGroup[]) {
+    if (groups.length === 0) return
+    const paths = groups.flatMap((group) => group.items.map((skill) => skill.path))
+    const preview = paths.slice(0, 8).join('\n')
+    const remainder = paths.length > 8 ? `\n……以及另外 ${paths.length - 8} 个目录` : ''
+    const ok = window.confirm(`确认彻底删除选中的 ${groups.length} 个 skill（共 ${paths.length} 个目录）？\n\n${preview}${remainder}\n\n此操作不可恢复。`)
+    if (!ok) return
+    setBusy(true)
+    await run(async () => {
+      for (const group of groups) {
+        for (const skill of group.items) {
+          await api.deleteSkill(skill.id)
+        }
+      }
+      setMessage(`已彻底删除 ${groups.length} 个 skill`)
+      clearSelection()
+      await loadAgents()
+      await loadSkills()
+    })
+    setBusy(false)
+  }
+
+  async function handleDeleteAgent(agent: Agent) {
+    const ok = window.confirm(`确认移除 Agent “${agent.name}” 的配置？不会删除源目录。`)
+    if (!ok) return
+    await run(async () => {
+      await api.deleteAgent(agent.id)
+      setMessage(`已移除 Agent 配置：${agent.name}`)
+      await loadAgents()
+      await loadSkills()
+    })
+  }
+
+  async function handleUpdateAgentPath(agent: Agent, path: string) {
+    setLoading(true)
+    setError('')
+    setMessage('')
+    try {
+      await api.updateAgentPath(agent.id, path)
+      const result = await api.syncAgent(agent.id)
+      await Promise.all([loadAgents(), loadSkills()])
+      if (result.offline) {
+        setMessage(`${agent.name} 的 Skills 路径已更新，但当前不可访问；索引将在路径恢复后重新同步。`)
+      } else {
+        setMessage(`${agent.name} 的 Skills 路径已更新：扫描 ${result.scanned} 个，活跃 ${result.active} 个，停用 ${result.inactive} 个。`)
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setError(message)
+      throw error
+    } finally {
+      setLoading(false)
+    }
+  }
+
+
+  return (
+    <main className="app-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="logo">SM</div>
+          <div>
+            <h1>SkillManage</h1>
+            <p>按 Skill 管理，按功能分类展示</p>
+          </div>
+          <button className="sidebar-toggle" aria-label="折叠侧栏">‹‹</button>
+        </div>
+
+        <section className="panel add-panel">
+          <div className="panel-heading">
+            <h2>添加 Agent 路径</h2>
+            <button className="mini-action" type="submit" form="add-agent-form" disabled={loading || !newAgentName.trim() || !newAgentPath.trim()}>＋ 添加</button>
+          </div>
+          <form id="add-agent-form" onSubmit={handleAddAgent}>
+            <input value={newAgentName} onChange={(e) => setNewAgentName(e.target.value)} placeholder="Agent 名称，例如 Gemini" />
+            <input value={newAgentPath} onChange={(e) => setNewAgentPath(e.target.value)} placeholder="Windows / UNC / WSL 路径，如 C:\\Users\\you\\.claude\\skills" />
+          </form>
+          <p className="panel-hint">扫描该目录以发现 Agent 的 Skills</p>
+        </section>
+
+        <section className="panel llm-panel">
+          <div className="panel-heading">
+            <h2>LLM 配置</h2>
+            <span className={llmConfig?.configured ? 'status-dot ok' : 'status-dot warn'}>{llmConfig?.configured ? '已连接' : '未配置'}</span>
+          </div>
+          <form className="llm-form" onSubmit={handleSaveLlmConfig}>
+            <input value={llmForm.base_url} onChange={(e) => setLlmForm({ ...llmForm, base_url: e.target.value })} placeholder="Base URL，例如 https://api.example.com/v1" />
+            <input value={llmForm.api_key} onChange={(e) => setLlmForm({ ...llmForm, api_key: e.target.value })} placeholder="API Key" type="password" />
+            <input value={llmForm.model} onChange={(e) => setLlmForm({ ...llmForm, model: e.target.value })} placeholder="模型名，例如 gpt-4.1-mini" />
+            <div className="llm-form-row">
+              <input value={llmForm.timeout} onChange={(e) => setLlmForm({ ...llmForm, timeout: Number(e.target.value) || 60 })} placeholder="超时" type="number" min="1" />
+              <input value={llmForm.concurrency} onChange={(e) => setLlmForm({ ...llmForm, concurrency: Number(e.target.value) || 1 })} placeholder="并发" type="number" min="1" />
+            </div>
+            <button type="submit" disabled={loading || busy}>安全保存配置</button>
+          </form>
+          <p className={llmConfig?.configured ? 'llm-ok' : 'llm-missing'}>
+            {llmConfig?.configured ? `当前：${llmConfig.model} · 并发 ${llmConfig.concurrency}` : '配置后可批量生成中文总结与分类'}
+          </p>
+        </section>
+
+        <section className="agent-list">
+          <div className="section-header">
+            <div className="section-title">Agents</div>
+            <button className="icon-button" title="刷新" onClick={() => run(loadAgents)} disabled={loading}>↻</button>
+          </div>
+          <div
+            className={`agent-item clickable ${selectedAgentId === null ? 'active' : ''}`}
+            role="button"
+            tabIndex={0}
+            onClick={() => handleSelectAgent(null)}
+            onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') handleSelectAgent(null) }}
+          >
+            <span className="agent-item-icon grid-icon">▦</span>
+            <span>
+              <strong>全部 Agents</strong>
+              <small>{skills.filter((skill) => skill.status === 'active').length} active skills</small>
+            </span>
+            <span className="count-badge">{agents.length}</span>
+          </div>
+          {agents.map((agent) => (
+            <div
+              className={`agent-item clickable ${selectedAgentId === agent.id ? 'active' : ''}`}
+              key={agent.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => handleSelectAgent(agent.id)}
+              onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') handleSelectAgent(agent.id) }}
+            >
+              <span className="agent-item-icon">
+                {agentIcon(agent.name).src ? <img src={agentIcon(agent.name).src} alt="" /> : agentIcon(agent.name).label}
+              </span>
+              <span>
+                <strong>{agent.name}</strong>
+                <small className={agent.availability === 'online' ? '' : 'agent-offline'}><i />{agent.availability === 'online' ? '在线' : '路径离线'}</small>
+              </span>
+              <span className="agent-actions">
+                <span className="count-badge">{activeSkillCountByAgent.get(agent.id) ?? agent.skill_count}</span>
+                <button title="移除配置" className="icon-button" onClick={(event) => { event.stopPropagation(); handleDeleteAgent(agent) }}>×</button>
+              </span>
+            </div>
+          ))}
+        </section>
+
+        <button className="system-link" onClick={() => setSettingsOpen(true)}>⚙ 系统设置 <span>›</span></button>
+      </aside>
+
+      <section className="content">
+        <header className="page-heading">
+          <div>
+            <h2>{selectedAgent ? `${selectedAgent.name} Skills` : '全部 Skills'}</h2>
+            <p>{selectedAgent ? `当前只显示 ${selectedAgent.name} 的 skills；点击左侧“全部 Agents”恢复全局视图。` : '按功能分类展示；Agent 图标点亮表示使用，变暗表示暂时不使用。'}</p>
+          </div>
+        </header>
+
+        <div className="toolbar">
+          <div className="toolbar-actions">
+            <input className="search-input" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="搜索 skill / 中文总结 / agent" />
+            <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+              <option value="all">全部分类</option>
+              {categories.map((category) => <option value={category} key={category}>{category}</option>)}
+            </select>
+            <button onClick={() => run(loadSkills)} disabled={loading}>↻ 刷新</button>
+            <button onClick={handleSyncAll} disabled={loading || busy || agents.length === 0}>☁ 同步</button>
+            <button className="primary" onClick={() => handleAnalyzeAll(false)} disabled={!llmConfig?.configured || loading || busy || agents.length === 0}>✦ AI 分析</button>
+            <button onClick={() => handleAnalyzeAll(true)} disabled={!llmConfig?.configured || loading || busy || agents.length === 0}>重新分析</button>
+          </div>
+        </div>
+
+        <div className="meta-line">{selectedAgent ? `${selectedAgent.name} · ` : ''}共 {visibleGroups.length} 个 skill · 已选择 {selectedGroups.length} 个 · 亮起 Agent 图标 = 使用中，变暗 = 暂不使用</div>
+        <div className="batch-bar">
+          <span className="batch-summary"><i />已选择 {selectedGroups.length} 项</span>
+          <button onClick={toggleVisibleSelection} disabled={visibleGroups.length === 0 || loading || busy}>{allVisibleSelected ? '取消选择当前结果' : '选择当前结果'}</button>
+          <button onClick={clearSelection} disabled={selectedGroups.length === 0 || loading || busy}>清空选择</button>
+          <button className="primary-lite" onClick={() => handleAnalyzeGroups(selectedGroups)} disabled={!llmConfig?.configured || selectedGroups.length === 0 || loading || busy}>✦ 批量 AI 分析</button>
+          <button onClick={() => handleSetGroupsStatus(selectedGroups, 'active')} disabled={selectedGroups.length === 0 || loading || busy}>▷ 批量点亮</button>
+          <button onClick={() => handleSetGroupsStatus(selectedGroups, 'inactive')} disabled={selectedGroups.length === 0 || loading || busy}>Ⅱ 批量熄灭</button>
+          <button className="danger" onClick={() => handleDeleteGroups(selectedGroups)} disabled={selectedGroups.length === 0 || loading || busy}>⌫ 批量删除</button>
+        </div>
+        {message && <div className="notice success">{message}</div>}
+        {error && <div className="notice error">{error}</div>}
+        {analysisJob && (
+          <div className="analysis-progress">
+            <div>
+              <strong>AI 分析进行中</strong>
+              <span>{analysisJob.completed}/{analysisJob.total} · 成功 {analysisJob.succeeded} · 失败 {analysisJob.failed}</span>
+            </div>
+            <progress value={analysisJob.completed} max={Math.max(analysisJob.total, 1)} />
+            <button onClick={handleCancelAnalysis} disabled={!['queued', 'running'].includes(analysisJob.status)}>取消</button>
+          </div>
+        )}
+
+        <div className="category-view">
+          {Object.entries(visibleGroupedByCategory).map(([category, groups]) => (
+            <section className="category-section" key={category}>
+              <h3>{category}<span>{groups.length}</span></h3>
+              <div className="skill-grid">{groups.map((group) => (
+                <SkillCard
+                  key={group.key}
+                  group={group}
+                  agents={agents}
+                  checked={selectedKeys.has(group.key)}
+                  disabled={loading || busy}
+                  llmConfigured={Boolean(llmConfig?.configured)}
+                  onToggleSelect={toggleSelect}
+                  onAgentClick={handleAgentIconClick}
+                  onAnalyze={(item) => handleAnalyzeGroups([item])}
+                  onDelete={(item) => handleDeleteGroups([item])}
+                />
+              ))}</div>
+            </section>
+          ))}
+        </div>
+
+        {!loading && visibleGroups.length === 0 && (
+          <div className="empty">当前筛选/搜索下没有 skill。可以清空搜索、切换分类，或点击“手动同步全部”重新扫描。</div>
+        )}
+      </section>
+      <SystemSettingsDialog
+        open={settingsOpen}
+        agents={agents}
+        busy={loading || busy}
+        onClose={() => setSettingsOpen(false)}
+        onSavePath={handleUpdateAgentPath}
+      />
+    </main>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<App />)

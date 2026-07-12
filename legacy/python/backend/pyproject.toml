@@ -1,0 +1,24 @@
+[project]
+name = "skillmanage-backend"
+version = "0.1.0"
+description = "Local Skill management API"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115.0",
+  "uvicorn[standard]>=0.30.0",
+  "pydantic>=2.7.0",
+  "pyyaml>=6.0.0",
+  "httpx>=0.28.0",
+  "python-dotenv>=1.0.0",
+  "PySide6>=6.7.0"
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0.0",
+  "httpx>=0.27.0",
+  "pyinstaller>=6.21.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
