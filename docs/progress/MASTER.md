@@ -2,7 +2,7 @@
 
 > **Task**: 将现有 Python/Qt/FastAPI 应用重写为 Windows-only Tauri 2 + Rust + React 桌面应用，完整保留功能并支持 Windows、UNC、WSL 与任意 Windows 可访问 Agent 路径。
 > **Started**: 2026-07-11
-> **Last Updated**: 2026-07-12
+> **Last Updated**: 2026-07-13
 > **Mode**: LOCAL_ONLY
 
 ## References
@@ -42,8 +42,9 @@
 
 ## Next Steps
 
-1. 使用 `artifacts/SkillManage-0.2.1/` 中的正式产物。
-2. 后续功能开发继续遵循项目级 Rust/Tauri Skill。
+1. 通过 `https://github.com/DaoyiWeiwo/SkillManage` 维护公开源码。
+2. `artifacts/` 继续只保留本机构建产物；二进制附件经独立审计后再发布到 GitHub Releases。
+3. 后续功能开发继续遵循项目级 Rust/Tauri Skill。
 
 ## Adaptive Control State
 
@@ -94,6 +95,7 @@
 | 2026-07-12 | T6.4 | L | L | 10/10 | 0 | 0 | 验收通过 |
 | 2026-07-12 | T6.5 | M | M | 10/10 | 0 | 0 | 验收通过 |
 | 2026-07-12 | 系统设置修改 Skills 路径 | M | M | 10/10 | 0 | 0 | 17/17 IPC 对齐；Windows tests 16 passed；0.2.1 构建与启动验证通过 |
+| 2026-07-13 | 公开 GitHub 源码发布 | M | M | 10/10 | 0 | 0 | 前端构建、Windows tests 16 passed、legacy tests 17 passed；历史隐私审计与 SSH 推送通过 |
 ## Session Log
 
 | Date | Session | Summary |
@@ -101,3 +103,4 @@
 | 2026-07-11 | Planning | 完成现状分析、目标架构、33 项执行计划和 LOCAL_ONLY 跟踪骨架 |
 | 2026-07-12 | Implementation | 完成 Rust/Tauri 重写、Windows 构建、迁移/WSL/LLM/安装/性能与安全验证 |
 | 2026-07-12 | Maintenance 0.2.1 | 新增系统设置中的 Agent Skills 路径修改、旧索引清理、新路径自动同步和离线路径保存 |
+| 2026-07-13 | Public GitHub Release | 去标识化旧路径，排除秘密、数据库和构建产物，重写提交身份并通过 SSH 发布公开源码 |
