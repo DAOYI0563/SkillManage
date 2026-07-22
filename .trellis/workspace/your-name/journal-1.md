@@ -72,3 +72,37 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 3: WebDAV 云同步实现与验证
+
+**Date**: 2026-07-23
+**Task**: WebDAV 云同步实现与验证
+**Branch**: `master`
+
+### Summary
+
+实现并验证 WebDAV HTTPS 云同步；密码仅进入 Credential Manager，新增预览、冲突处理、ETag 条件发布和 30 天历史；npm check 与 Windows Rust 40 项测试通过。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `49a4395` | (see git log) |
+| `ea7d34e` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
