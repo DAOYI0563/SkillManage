@@ -9,7 +9,9 @@ pub trait FileSystem: Send + Sync {
 }
 
 pub trait SecretStore: Send + Sync {
-    fn get(&self) -> AppResult<Option<String>>;
-    fn set(&self, value: &str) -> AppResult<()>;
-    fn delete(&self) -> AppResult<()>;
+    fn get(&self, account: &str) -> AppResult<Option<String>>;
+    fn set(&self, account: &str, value: &str) -> AppResult<()>;
+    fn delete(&self, account: &str) -> AppResult<()>;
 }
+
+pub mod webdav;

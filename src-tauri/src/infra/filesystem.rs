@@ -2,6 +2,7 @@ use crate::error::{AppError, AppResult};
 use crate::ports::FileSystem;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use uuid::Uuid;
 
 #[derive(Default)]
 pub struct WindowsFileSystem;
@@ -40,6 +41,69 @@ impl WindowsFileSystem {
         Ok(())
     }
 
+    pub fn validate_skill_tree(path: &Path) -> AppResult<()> {
+        if !path.is_dir() || !path.join("SKILL.md").is_file() {
+            return Err(AppError::InvalidInput(format!(
+                "Skill 目录或 SKILL.md 不存在: {}",
+                path.display()
+            )));
+        }
+        let metadata = fs::symlink_metadata(path)?;
+        if metadata.file_type().is_symlink() {
+            return Err(AppError::InvalidInput(format!(
+                "拒绝操作符号链接或 junction: {}",
+                path.display()
+            )));
+        }
+        reject_links_recursive(path)
+    }
+
+    pub fn install_from_staging(
+        root: &Path,
+        directory_name: &str,
+        status: &str,
+        staging: &Path,
+    ) -> AppResult<Vec<String>> {
+        if !matches!(status, "active" | "inactive") {
+            return Err(AppError::InvalidInput("无效的云同步 Skill 状态".into()));
+        }
+        Self::validate_skill_tree(staging)?;
+        if !root.is_dir() {
+            return Err(AppError::Offline("目标 Agent 路径当前不可访问".into()));
+        }
+        let disabled = Self::disabled_root(root)?;
+        let active = Self::sync_child(root, directory_name)?;
+        let inactive = Self::sync_child(&disabled, directory_name)?;
+        let target = if status == "active" {
+            active.clone()
+        } else {
+            inactive.clone()
+        };
+        let backups = Self::move_to_backups(&[active, inactive])?;
+        if let Err(error) = WindowsFileSystem.copy_tree(staging, &target) {
+            Self::restore_backups(&backups);
+            return Err(error);
+        }
+        Ok(Self::discard_backups(&backups))
+    }
+
+    pub fn delete_from_cloud_sync(root: &Path, directory_name: &str) -> AppResult<()> {
+        if !root.is_dir() {
+            return Err(AppError::Offline("目标 Agent 路径当前不可访问".into()));
+        }
+        let disabled = Self::disabled_root(root)?;
+        let active = Self::sync_child(root, directory_name)?;
+        let inactive = Self::sync_child(&disabled, directory_name)?;
+        let backups = Self::move_to_backups(&[active, inactive])?;
+        for (_, backup) in &backups {
+            if let Err(error) = WindowsFileSystem.remove_tree(backup) {
+                Self::restore_backups(&backups);
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
     fn copy_dir_recursive(source: &Path, target: &Path) -> AppResult<()> {
         if target.exists() {
             return Err(AppError::Conflict(format!(
@@ -64,6 +128,81 @@ impl WindowsFileSystem {
                 fs::copy(entry.path(), next_target)?;
             }
         }
+        Ok(())
+    }
+
+    fn sync_child(root: &Path, directory_name: &str) -> AppResult<PathBuf> {
+        if directory_name.trim().is_empty()
+            || directory_name == "."
+            || directory_name == ".."
+            || directory_name == ".system"
+            || directory_name.contains(['/', '\\'])
+        {
+            return Err(AppError::InvalidInput("云同步 Skill 目录名无效".into()));
+        }
+        let path = root.join(directory_name);
+        Self::ensure_direct_child(&path, root)?;
+        Ok(path)
+    }
+
+    fn move_to_backups(paths: &[PathBuf]) -> AppResult<Vec<(PathBuf, PathBuf)>> {
+        let mut backups = Vec::new();
+        for path in paths {
+            if !path.exists() {
+                continue;
+            }
+            Self::validate_skill_tree(path)?;
+            let parent = path
+                .parent()
+                .ok_or_else(|| AppError::InvalidInput("Skill 路径没有父目录".into()))?;
+            let backup = parent.join(format!(".skillmanage-cloud-backup-{}", Uuid::new_v4()));
+            Self::ensure_direct_child(&backup, parent)?;
+            if let Err(error) = WindowsFileSystem.move_tree(path, &backup) {
+                Self::restore_backups(&backups);
+                return Err(error);
+            }
+            backups.push((path.clone(), backup));
+        }
+        Ok(backups)
+    }
+
+    fn restore_backups(backups: &[(PathBuf, PathBuf)]) {
+        for (original, backup) in backups.iter().rev() {
+            if backup.exists() && !original.exists() {
+                let _ = WindowsFileSystem.move_tree(backup, original);
+            }
+        }
+    }
+
+    fn discard_backups(backups: &[(PathBuf, PathBuf)]) -> Vec<String> {
+        let mut warnings = Vec::new();
+        for (_, backup) in backups {
+            if WindowsFileSystem.remove_tree(backup).is_err() {
+                warnings.push("已安装云端 Skill，但临时备份将在下次同步时清理".into());
+            }
+        }
+        warnings
+    }
+
+    fn remove_partial_tree(path: &Path) -> AppResult<()> {
+        if !path.exists() {
+            return Ok(());
+        }
+        let metadata = fs::symlink_metadata(path)?;
+        if metadata.file_type().is_symlink() {
+            return Err(AppError::InvalidInput("拒绝清理符号链接或 junction".into()));
+        }
+        if metadata.is_file() {
+            fs::remove_file(path)?;
+            return Ok(());
+        }
+        if !metadata.is_dir() {
+            return Err(AppError::InvalidInput("拒绝清理不支持的文件类型".into()));
+        }
+        for entry in fs::read_dir(path)? {
+            Self::remove_partial_tree(&entry?.path())?;
+        }
+        fs::remove_dir(path)?;
         Ok(())
     }
 }
@@ -101,7 +240,13 @@ impl FileSystem for WindowsFileSystem {
                 source.display()
             )));
         }
-        Self::copy_dir_recursive(source, target)
+        match Self::copy_dir_recursive(source, target) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                let _ = Self::remove_partial_tree(target);
+                Err(error)
+            }
+        }
     }
 
     fn move_tree(&self, source: &Path, target: &Path) -> AppResult<()> {
@@ -231,5 +376,49 @@ mod tests {
         WindowsFileSystem.move_tree(&source, &target).unwrap();
         assert!(target.join("SKILL.md").is_file());
         assert!(!source.exists());
+    }
+
+    #[test]
+    fn installs_cloud_skill_from_staging_with_status_and_rollback_guard() {
+        let temp = tempdir().unwrap();
+        let root = temp.path().join("skills");
+        let old = root.join("demo");
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("SKILL.md"), "# old").unwrap();
+        let staging = temp.path().join("staging");
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(staging.join("SKILL.md"), "# new").unwrap();
+        fs::write(staging.join("content.txt"), "new content").unwrap();
+
+        let warnings =
+            WindowsFileSystem::install_from_staging(&root, "demo", "inactive", &staging).unwrap();
+        assert!(warnings.is_empty());
+        assert!(!old.exists());
+        let installed = WindowsFileSystem::disabled_root(&root)
+            .unwrap()
+            .join("demo");
+        assert_eq!(
+            fs::read_to_string(installed.join("content.txt")).unwrap(),
+            "new content"
+        );
+
+        let invalid = temp.path().join("invalid-staging");
+        fs::create_dir_all(&invalid).unwrap();
+        assert!(
+            WindowsFileSystem::install_from_staging(&root, "demo", "active", &invalid).is_err()
+        );
+        assert!(installed.join("SKILL.md").is_file());
+    }
+
+    #[test]
+    fn deletes_cloud_skill_only_inside_agent_roots() {
+        let temp = tempdir().unwrap();
+        let root = temp.path().join("skills");
+        let skill = root.join("demo");
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(skill.join("SKILL.md"), "# demo").unwrap();
+        WindowsFileSystem::delete_from_cloud_sync(&root, "demo").unwrap();
+        assert!(!skill.exists());
+        assert!(WindowsFileSystem::delete_from_cloud_sync(&root, "../outside").is_err());
     }
 }

@@ -1,6 +1,20 @@
 import React, { FormEvent, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Agent, AnalyzeJob, LlmConfig, LlmConfigUpdate, Skill, api } from './api'
+import {
+  type Agent,
+  type AnalyzeJob,
+  type CloudSyncConflictResolution,
+  type CloudSyncPreview,
+  type CloudSyncResult,
+  type LlmConfig,
+  type LlmConfigUpdate,
+  type Skill,
+  type WebDavConfig,
+  type WebDavConfigUpdate,
+  type WebDavConnectionResult,
+  api
+} from './api'
+import { CloudSyncDialog } from './components/CloudSyncDialog'
 import { SkillCard } from './components/SkillCard'
 import { SystemSettingsDialog } from './components/SystemSettingsDialog'
 import { agentIcon, groupSkills, summarizeUniqueSkills, type SkillGroup } from './skill-groups'
@@ -10,6 +24,7 @@ function App() {
   const [agents, setAgents] = useState<Agent[]>([])
   const [skills, setSkills] = useState<Skill[]>([])
   const [llmConfig, setLlmConfig] = useState<LlmConfig | null>(null)
+  const [webdavConfig, setWebdavConfig] = useState<WebDavConfig | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null)
@@ -23,6 +38,8 @@ function App() {
   const [llmForm, setLlmForm] = useState<LlmConfigUpdate>({ base_url: '', api_key: '', model: '', timeout: 60, concurrency: 5 })
   const [analysisJob, setAnalysisJob] = useState<AnalyzeJob | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [cloudSyncOpen, setCloudSyncOpen] = useState(false)
+  const [cloudSyncPreview, setCloudSyncPreview] = useState<CloudSyncPreview | null>(null)
 
   const selectedAgent = useMemo(
     () => agents.find((agent) => agent.id === selectedAgentId) ?? null,
@@ -99,13 +116,15 @@ function App() {
   }
 
   async function bootstrap() {
-    const [config, nextAgents, nextSkills] = await Promise.all([
+    const [config, nextWebDavConfig, nextAgents, nextSkills] = await Promise.all([
       api.llmConfig(true),
+      api.webdavConfig(),
       api.agents(),
       api.allSkills('all')
     ])
     setLlmConfig(config)
     setLlmForm({ base_url: config.base_url || '', api_key: config.api_key || '', model: config.model || '', timeout: config.timeout || 60, concurrency: config.concurrency || 5 })
+    setWebdavConfig(nextWebDavConfig)
     setAgents(nextAgents)
     setSkills(nextSkills)
   }
@@ -125,7 +144,7 @@ function App() {
       const target = event.target
       if (!(target instanceof Element)) return
       if (target.closest('.skill-card')) return
-      if (target.closest('button, input, select, textarea, label, a, [role="button"], .settings-dialog')) return
+      if (target.closest('button, input, select, textarea, label, a, [role="button"], .settings-dialog, .cloud-sync-dialog')) return
       setSelectedKeys(new Set())
     }
 
@@ -371,6 +390,69 @@ function App() {
     }
   }
 
+  function handleTestWebDav(payload: WebDavConfigUpdate): Promise<WebDavConnectionResult> {
+    return api.testWebDavConnection(payload)
+  }
+
+  async function handleSaveWebDav(payload: WebDavConfigUpdate): Promise<WebDavConfig> {
+    const nextConfig = await api.updateWebDavConfig(payload)
+    setWebdavConfig(nextConfig)
+    return nextConfig
+  }
+
+  async function handleClearWebDav(): Promise<void> {
+    await api.clearWebDavConfig()
+    setWebdavConfig({ configured: false, endpoint: '', username: '' })
+  }
+
+  async function handleOpenCloudSync() {
+    if (!webdavConfig?.configured) {
+      setError('')
+      setMessage('请先在系统设置中保存 WebDAV 地址、用户名和密码，再发起云同步。')
+      setSettingsOpen(true)
+      return
+    }
+    await run(async () => {
+      const preview = await api.previewCloudSync()
+      setCloudSyncPreview(preview)
+      setCloudSyncOpen(true)
+    })
+  }
+
+  async function handleApplyCloudSync(
+    previewId: string,
+    resolutions: CloudSyncConflictResolution[]
+  ): Promise<CloudSyncResult> {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const result = await api.applyCloudSync(previewId, resolutions)
+      let nextResult = result
+      try {
+        await Promise.all([loadAgents(), loadSkills()])
+      } catch {
+        nextResult = {
+          ...result,
+          warnings: [...result.warnings, '同步已执行，但界面刷新失败；请使用“↻ 刷新”重新读取本机状态。']
+        }
+      }
+      setMessage(
+        nextResult.partial_failure
+          ? '云同步已部分完成；请查看结果中的警告并重新预览未完成项目。'
+          : '云同步已完成，本机 Agent 与 Skill 列表已刷新。'
+      )
+      return nextResult
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function handleCloseCloudSync() {
+    setCloudSyncOpen(false)
+    setCloudSyncPreview(null)
+  }
+
 
   return (
     <main className="app-shell">
@@ -478,7 +560,8 @@ function App() {
               {categories.map((category) => <option value={category} key={category}>{category}</option>)}
             </select>
             <button onClick={() => run(loadSkills)} disabled={loading}>↻ 刷新</button>
-            <button onClick={handleSyncAll} disabled={loading || busy || agents.length === 0}>☁ 同步</button>
+            <button onClick={handleSyncAll} disabled={loading || busy || agents.length === 0}>↻ 扫描本地</button>
+            <button className="primary-lite" onClick={handleOpenCloudSync} disabled={loading || busy}>☁ 云同步</button>
             <button className="primary" onClick={() => handleAnalyzeAll(false)} disabled={!llmConfig?.configured || loading || busy || agents.length === 0}>✦ AI 分析</button>
             <button onClick={() => handleAnalyzeAll(true)} disabled={!llmConfig?.configured || loading || busy || agents.length === 0}>重新分析</button>
           </div>
@@ -537,8 +620,19 @@ function App() {
         open={settingsOpen}
         agents={agents}
         busy={loading || busy}
+        webdavConfig={webdavConfig}
         onClose={() => setSettingsOpen(false)}
         onSavePath={handleUpdateAgentPath}
+        onTestWebDav={handleTestWebDav}
+        onSaveWebDav={handleSaveWebDav}
+        onClearWebDav={handleClearWebDav}
+      />
+      <CloudSyncDialog
+        open={cloudSyncOpen}
+        preview={cloudSyncPreview}
+        busy={loading || busy}
+        onClose={handleCloseCloudSync}
+        onApply={handleApplyCloudSync}
       />
     </main>
   )

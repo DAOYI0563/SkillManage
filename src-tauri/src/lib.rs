@@ -6,13 +6,17 @@ mod error;
 mod infra;
 mod ports;
 
+use application::cloud_sync::CloudSyncService;
 use application::jobs::JobManager;
 use directories::ProjectDirs;
+use infra::cloud_sync_state::CloudSyncStateStore;
 use infra::config::ConfigStore;
 use infra::db::SqliteRepository;
 use infra::llm::LlmService;
 use infra::scanner::SkillEngine;
+use infra::webdav::ReqwestWebDavTransportFactory;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 pub struct AppState {
     repo: SqliteRepository,
@@ -20,6 +24,7 @@ pub struct AppState {
     config: ConfigStore,
     llm: LlmService,
     jobs: JobManager,
+    cloud_sync: CloudSyncService,
 }
 
 impl AppState {
@@ -32,12 +37,20 @@ impl AppState {
         let config = ConfigStore::new(root.join("settings.json"), legacy_env);
         let engine = SkillEngine::new(repo.clone());
         let llm = LlmService::new(repo.clone(), config.clone());
+        let cloud_sync = CloudSyncService::new(
+            repo.clone(),
+            engine.clone(),
+            config.clone(),
+            CloudSyncStateStore::new(root.join("cloud-sync-state.json")),
+            Arc::new(ReqwestWebDavTransportFactory),
+        );
         Ok(Self {
             repo,
             engine,
             config,
             llm,
             jobs: JobManager::default(),
+            cloud_sync,
         })
     }
 }
@@ -77,6 +90,12 @@ pub fn run() {
             commands::delete_skill,
             commands::get_llm_config,
             commands::update_llm_config,
+            commands::get_webdav_config,
+            commands::test_webdav_connection,
+            commands::update_webdav_config,
+            commands::clear_webdav_config,
+            commands::preview_cloud_sync,
+            commands::apply_cloud_sync,
             commands::analyze_skill,
             commands::analyze_agent,
             commands::start_analyze_agent_job,

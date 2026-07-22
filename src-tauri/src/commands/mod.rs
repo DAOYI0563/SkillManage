@@ -1,6 +1,8 @@
 use crate::AppState;
 use crate::contracts::{
-    Agent, AnalyzeJob, AnalyzeResult, DeleteResult, LlmConfig, LlmConfigUpdate, Skill, SyncResult,
+    Agent, AnalyzeJob, AnalyzeResult, CloudSyncConflictResolution, CloudSyncPreview,
+    CloudSyncResult, DeleteResult, LlmConfig, LlmConfigUpdate, Skill, SyncResult, WebDavConfig,
+    WebDavConfigUpdate, WebDavConnectionResult,
 };
 use crate::error::{AppError, AppResult};
 use crate::infra::filesystem::WindowsFileSystem;
@@ -104,6 +106,46 @@ pub fn update_llm_config(
     payload: LlmConfigUpdate,
 ) -> AppResult<LlmConfig> {
     state.config.save(payload)
+}
+
+#[tauri::command]
+pub fn get_webdav_config(state: State<'_, AppState>) -> AppResult<WebDavConfig> {
+    state.cloud_sync.webdav_config()
+}
+
+#[tauri::command]
+pub async fn test_webdav_connection(
+    state: State<'_, AppState>,
+    payload: WebDavConfigUpdate,
+) -> AppResult<WebDavConnectionResult> {
+    state.cloud_sync.test_webdav_connection(payload).await
+}
+
+#[tauri::command]
+pub fn update_webdav_config(
+    state: State<'_, AppState>,
+    payload: WebDavConfigUpdate,
+) -> AppResult<WebDavConfig> {
+    state.cloud_sync.update_webdav_config(payload)
+}
+
+#[tauri::command]
+pub fn clear_webdav_config(state: State<'_, AppState>) -> AppResult<()> {
+    state.cloud_sync.clear_webdav_config()
+}
+
+#[tauri::command]
+pub async fn preview_cloud_sync(state: State<'_, AppState>) -> AppResult<CloudSyncPreview> {
+    state.cloud_sync.preview().await
+}
+
+#[tauri::command]
+pub async fn apply_cloud_sync(
+    state: State<'_, AppState>,
+    preview_id: String,
+    resolutions: Vec<CloudSyncConflictResolution>,
+) -> AppResult<CloudSyncResult> {
+    state.cloud_sync.apply(preview_id, resolutions).await
 }
 
 #[tauri::command]

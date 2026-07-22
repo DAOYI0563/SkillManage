@@ -22,6 +22,18 @@ pub enum AppError {
     Llm(String),
     #[error("凭据存储失败: {0}")]
     Credential(String),
+    #[error("WebDAV 认证失败: {0}")]
+    CloudAuthentication(String),
+    #[error("WebDAV 服务不可用: {0}")]
+    CloudUnavailable(String),
+    #[error("WebDAV 协议错误: {0}")]
+    CloudProtocol(String),
+    #[error("云端数据已被其他设备更新，请重新预览")]
+    CloudPreconditionFailed,
+    #[error("云同步预览已过期，请重新预览")]
+    CloudPreviewStale,
+    #[error("云端 Skill 包不安全: {0}")]
+    CloudArchiveUnsafe(String),
     #[error("内部错误: {0}")]
     Internal(String),
 }
@@ -38,6 +50,12 @@ impl AppError {
             Self::Json(_) => "json_error",
             Self::Llm(_) => "llm_error",
             Self::Credential(_) => "credential_error",
+            Self::CloudAuthentication(_) => "cloud_authentication_failed",
+            Self::CloudUnavailable(_) => "cloud_unavailable",
+            Self::CloudProtocol(_) => "cloud_protocol_error",
+            Self::CloudPreconditionFailed => "cloud_precondition_failed",
+            Self::CloudPreviewStale => "cloud_preview_stale",
+            Self::CloudArchiveUnsafe(_) => "cloud_archive_unsafe",
             Self::Internal(_) => "internal_error",
         }
     }

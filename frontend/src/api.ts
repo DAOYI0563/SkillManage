@@ -45,6 +45,87 @@ export type LlmConfigUpdate = {
   concurrency: number
 }
 
+export type WebDavConfig = {
+  configured: boolean
+  endpoint: string
+  username: string
+}
+
+export type WebDavConfigUpdate = {
+  endpoint: string
+  username: string
+  password?: string | null
+}
+
+export type WebDavConnectionResult = {
+  endpoint: string
+  workspace_ready: boolean
+}
+
+export type CloudSyncKey = {
+  agent_name: string
+  directory_name: string
+}
+
+export type CloudSyncEntryState = 'present' | 'deleted'
+export type CloudSyncSkillStatus = 'active' | 'inactive'
+
+export type CloudSyncEntry = {
+  agent_name: string
+  directory_name: string
+  state: CloudSyncEntryState
+  content_hash: string | null
+  status: CloudSyncSkillStatus | null
+  changed_at: string
+  deleted_at: string | null
+}
+
+export type CloudSyncOperationKind = 'upload' | 'download' | 'delete' | 'skip'
+export type CloudSyncOperationSource = 'local' | 'cloud' | 'none'
+
+export type CloudSyncOperation = {
+  key: CloudSyncKey
+  kind: CloudSyncOperationKind
+  source: CloudSyncOperationSource
+  local: CloudSyncEntry | null
+  remote: CloudSyncEntry | null
+  reason: string | null
+  target_directory_name: string | null
+}
+
+export type CloudSyncConflictDecision = 'keep_local' | 'use_cloud' | 'keep_both'
+
+export type CloudSyncConflict = {
+  key: CloudSyncKey
+  local: CloudSyncEntry | null
+  remote: CloudSyncEntry | null
+  choices: CloudSyncConflictDecision[]
+}
+
+export type CloudSyncConflictResolution = {
+  key: CloudSyncKey
+  decision: CloudSyncConflictDecision
+}
+
+export type CloudSyncPreview = {
+  id: string
+  created_at: string
+  expires_at: string
+  operations: CloudSyncOperation[]
+  conflicts: CloudSyncConflict[]
+  warnings: string[]
+}
+
+export type CloudSyncResult = {
+  uploaded: number
+  downloaded: number
+  deleted: number
+  skipped: number
+  conflicts_resolved: number
+  warnings: string[]
+  partial_failure: boolean
+}
+
 export type AnalyzeAgentResult = {
   agent_id: number
   requested: number
@@ -79,21 +160,36 @@ export type SyncResult = {
   errors: string[]
 }
 
-type CommandError = { code?: string; message?: string } | string
+type CommandErrorPayload = { code?: unknown; message?: unknown } | string
+
+export class TauriCommandError extends Error {
+  constructor(public readonly code: string, message: string) {
+    super(message)
+    this.name = 'TauriCommandError'
+  }
+}
 
 async function command<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   try {
     return await invoke<T>(name, args)
   } catch (error) {
-    const value = error as CommandError
-    if (typeof value === 'string') throw new Error(value)
-    throw new Error(value?.message || JSON.stringify(value))
+    const value = error as CommandErrorPayload
+    if (typeof value === 'string') throw new TauriCommandError('internal_error', value)
+    const code = typeof value?.code === 'string' ? value.code : 'internal_error'
+    const message = typeof value?.message === 'string' ? value.message : '操作失败'
+    throw new TauriCommandError(code, message)
   }
 }
 
 export const api = {
   llmConfig: (includeSecret = false) => command<LlmConfig>('get_llm_config', { includeSecret }),
   updateLlmConfig: (payload: LlmConfigUpdate) => command<LlmConfig>('update_llm_config', { payload }),
+  webdavConfig: () => command<WebDavConfig>('get_webdav_config'),
+  testWebDavConnection: (payload: WebDavConfigUpdate) => command<WebDavConnectionResult>('test_webdav_connection', { payload }),
+  updateWebDavConfig: (payload: WebDavConfigUpdate) => command<WebDavConfig>('update_webdav_config', { payload }),
+  clearWebDavConfig: () => command<void>('clear_webdav_config'),
+  previewCloudSync: () => command<CloudSyncPreview>('preview_cloud_sync'),
+  applyCloudSync: (previewId: string, resolutions: CloudSyncConflictResolution[]) => command<CloudSyncResult>('apply_cloud_sync', { previewId, resolutions }),
   agents: () => command<Agent[]>('list_agents'),
   addAgent: (payload: { name: string; skills_path: string }) => command<Agent>('create_agent', { name: payload.name, skillsPath: payload.skills_path }),
   deleteAgent: (id: number) => command<void>('delete_agent', { agentId: id }),

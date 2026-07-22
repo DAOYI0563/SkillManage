@@ -73,6 +73,248 @@ pub struct LlmConfigUpdate {
     pub timeout: f64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WebDavConfig {
+    pub configured: bool,
+    pub endpoint: String,
+    pub username: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WebDavConfigUpdate {
+    pub endpoint: String,
+    pub username: String,
+    #[serde(default)]
+    pub password: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WebDavConnectionResult {
+    pub endpoint: String,
+    pub workspace_ready: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CloudSyncKey {
+    pub agent_name: String,
+    pub directory_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudSyncEntryState {
+    Present,
+    Deleted,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudSyncSkillStatus {
+    Active,
+    Inactive,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CloudSyncEntry {
+    pub agent_name: String,
+    pub directory_name: String,
+    pub state: CloudSyncEntryState,
+    #[serde(default)]
+    pub content_hash: Option<String>,
+    #[serde(default)]
+    pub status: Option<CloudSyncSkillStatus>,
+    pub changed_at: String,
+    #[serde(default)]
+    pub deleted_at: Option<String>,
+}
+
+impl CloudSyncEntry {
+    pub fn present(
+        agent_name: &str,
+        directory_name: &str,
+        content_hash: &str,
+        status: CloudSyncSkillStatus,
+        changed_at: &str,
+    ) -> Self {
+        Self {
+            agent_name: agent_name.to_owned(),
+            directory_name: directory_name.to_owned(),
+            state: CloudSyncEntryState::Present,
+            content_hash: Some(content_hash.to_owned()),
+            status: Some(status),
+            changed_at: changed_at.to_owned(),
+            deleted_at: None,
+        }
+    }
+
+    pub fn tombstone(agent_name: &str, directory_name: &str, deleted_at: &str) -> Self {
+        Self {
+            agent_name: agent_name.to_owned(),
+            directory_name: directory_name.to_owned(),
+            state: CloudSyncEntryState::Deleted,
+            content_hash: None,
+            status: None,
+            changed_at: deleted_at.to_owned(),
+            deleted_at: Some(deleted_at.to_owned()),
+        }
+    }
+
+    pub fn key(&self) -> CloudSyncKey {
+        CloudSyncKey {
+            agent_name: self.agent_name.clone(),
+            directory_name: self.directory_name.clone(),
+        }
+    }
+}
+
+fn cloud_sync_schema_version() -> u32 {
+    1
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CloudSyncManifest {
+    #[serde(default = "cloud_sync_schema_version")]
+    pub schema_version: u32,
+    #[serde(default)]
+    pub updated_at: String,
+    #[serde(default)]
+    pub entries: Vec<CloudSyncEntry>,
+}
+
+impl CloudSyncManifest {
+    pub fn empty(updated_at: &str) -> Self {
+        Self {
+            schema_version: cloud_sync_schema_version(),
+            updated_at: updated_at.to_owned(),
+            entries: Vec::new(),
+        }
+    }
+}
+
+impl Default for CloudSyncManifest {
+    fn default() -> Self {
+        Self::empty("")
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudSyncOperationKind {
+    Upload,
+    Download,
+    Delete,
+    Skip,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudSyncOperationSource {
+    Local,
+    Cloud,
+    None,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CloudSyncOperation {
+    pub key: CloudSyncKey,
+    pub kind: CloudSyncOperationKind,
+    pub source: CloudSyncOperationSource,
+    pub local: Option<CloudSyncEntry>,
+    pub remote: Option<CloudSyncEntry>,
+    pub reason: Option<String>,
+    pub target_directory_name: Option<String>,
+}
+
+impl CloudSyncOperation {
+    pub fn skip(
+        key: CloudSyncKey,
+        local: Option<CloudSyncEntry>,
+        remote: Option<CloudSyncEntry>,
+        reason: &str,
+    ) -> Self {
+        Self {
+            key,
+            kind: CloudSyncOperationKind::Skip,
+            source: CloudSyncOperationSource::None,
+            local,
+            remote,
+            reason: Some(reason.to_owned()),
+            target_directory_name: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudSyncConflictDecision {
+    KeepLocal,
+    UseCloud,
+    KeepBoth,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CloudSyncConflict {
+    pub key: CloudSyncKey,
+    pub local: Option<CloudSyncEntry>,
+    pub remote: Option<CloudSyncEntry>,
+    pub choices: Vec<CloudSyncConflictDecision>,
+}
+
+impl CloudSyncConflict {
+    pub fn new(
+        key: CloudSyncKey,
+        local: Option<CloudSyncEntry>,
+        remote: Option<CloudSyncEntry>,
+    ) -> Self {
+        let mut choices = vec![
+            CloudSyncConflictDecision::KeepLocal,
+            CloudSyncConflictDecision::UseCloud,
+        ];
+        if local
+            .as_ref()
+            .is_some_and(|entry| entry.state == CloudSyncEntryState::Present)
+            && remote
+                .as_ref()
+                .is_some_and(|entry| entry.state == CloudSyncEntryState::Present)
+        {
+            choices.push(CloudSyncConflictDecision::KeepBoth);
+        }
+        Self {
+            key,
+            local,
+            remote,
+            choices,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct CloudSyncConflictResolution {
+    pub key: CloudSyncKey,
+    pub decision: CloudSyncConflictDecision,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CloudSyncPreview {
+    pub id: String,
+    pub created_at: String,
+    pub expires_at: String,
+    pub operations: Vec<CloudSyncOperation>,
+    pub conflicts: Vec<CloudSyncConflict>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct CloudSyncResult {
+    pub uploaded: usize,
+    pub downloaded: usize,
+    pub deleted: usize,
+    pub skipped: usize,
+    pub conflicts_resolved: usize,
+    pub warnings: Vec<String>,
+    pub partial_failure: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnalyzeResult {
     pub agent_id: i64,
