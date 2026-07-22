@@ -2,7 +2,7 @@
 
 > **Task**: 将现有 Python/Qt/FastAPI 应用重写为 Windows-only Tauri 2 + Rust + React 桌面应用，完整保留功能并支持 Windows、UNC、WSL 与任意 Windows 可访问 Agent 路径。
 > **Started**: 2026-07-11
-> **Last Updated**: 2026-07-13
+> **Last Updated**: 2026-07-23
 > **Mode**: LOCAL_ONLY
 
 ## References
@@ -36,15 +36,16 @@
 
 ## Current Status
 
-**Active Phase**: Complete
-**Active Task**: None
-**Blockers**: None
+**Active Phase**: Post-release maintenance（WebDAV 云同步已完成）
+**Active Task**: None（WebDAV 云同步待 Trellis 归档）
+**Blockers**: None（真实 WebDAV 冒烟需用户在应用内配置私有凭据，非代码阻塞）
 
 ## Next Steps
 
 1. 通过 `https://github.com/DaoyiWeiwo/SkillManage` 维护公开源码。
 2. `artifacts/` 继续只保留本机构建产物；二进制附件经独立审计后再发布到 GitHub Releases。
-3. 后续功能开发继续遵循项目级 Rust/Tauri Skill。
+3. 用户在应用内配置自己的 HTTPS WebDAV 地址和凭据后，完成连接、首上传、第二设备下载、冲突、删除与历史的手动冒烟；不将凭据写入聊天、日志或仓库。
+4. 后续功能开发继续遵循项目级 Rust/Tauri Skill。
 
 ## Adaptive Control State
 
@@ -96,6 +97,7 @@
 | 2026-07-12 | T6.5 | M | M | 10/10 | 0 | 0 | 验收通过 |
 | 2026-07-12 | 系统设置修改 Skills 路径 | M | M | 10/10 | 0 | 0 | 17/17 IPC 对齐；Windows tests 16 passed；0.2.1 构建与启动验证通过 |
 | 2026-07-13 | 公开 GitHub 源码发布 | M | M | 10/10 | 0 | 0 | 前端构建、Windows tests 16 passed、legacy tests 17 passed；历史隐私审计与 SSH 推送通过 |
+| 2026-07-23 | WebDAV 云同步 | L | L | 10/10 | 0 | 0 | HTTPS Basic Auth、Credential Manager、预览/冲突/ETag/30 天历史完成；npm check 与 Windows Rust 40 tests 通过，真实服务冒烟待应用内私有配置 |
 ## Session Log
 
 | Date | Session | Summary |

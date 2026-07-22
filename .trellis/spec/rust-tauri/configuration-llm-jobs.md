@@ -18,6 +18,71 @@
 
 新增配置字段时为旧文件提供 serde default，并同步 Rust contract、前端表单与兼容导入。
 
+## Scenario：WebDAV 云同步配置与凭据
+
+### 1. Scope / Trigger
+
+当新增或修改 WebDAV 地址、用户名、密码存储、连通性校验，或云同步的 HTTPS transport 时使用。本流程跨越 ConfigStore、Credential Manager、WebDAV adapter、Tauri command 和 React 设置表单。
+
+### 2. Signatures
+
+    pub fn load_webdav(&self) -> AppResult<WebDavConfig>;
+    pub fn save_webdav(&self, update: WebDavConfigUpdate) -> AppResult<WebDavConfig>;
+    pub fn clear_webdav(&self) -> AppResult<()>;
+    pub async fn test_webdav_connection(&self, update: WebDavConfigUpdate)
+        -> AppResult<WebDavConnectionResult>;
+
+IPC 入口固定为 get_webdav_config、test_webdav_connection、update_webdav_config 与 clear_webdav_config；结构化 payload 使用 WebDavConfigUpdate，不要把密码拆成组件私有 command 参数。
+
+### 3. Contracts
+
+- settings.json.webdav 只保存 endpoint、username；password 只保存到 Windows Credential Manager 的 SkillManage / webdav-password，读取 WebDavConfig 永远不返回密码。
+- 旧 settings 文件缺少 webdav 时必须借助 serde default 正常读取；首次保存要求非空密码，已保存配置的空密码表示保留旧密钥。
+- 地址必须为无内嵌凭据、无 query/fragment、带主机名的 https URL。用户地址是父目录，transport 只能在其下加入 SkillManage/。
+- reqwest 必须保持 default-features = false，使用 rustls-tls-native-roots。这保留 Rustls 且读取系统信任根；禁止 native-tls、自定义危险证书验证器或跟随可能泄露 Basic Auth 的重定向。
+- 如果平台适配器的结构在 cfg(windows) 与测试/非 Windows 分支不同，构造也必须隔离在平台工厂中，而不是在通用调用点依赖某个分支的 Default：
+
+    #[cfg(windows)]
+    fn default_secret_store() -> Arc<dyn SecretStore> {
+        Arc::new(CredentialStore)
+    }
+
+### 4. Validation & Error Matrix
+
+| 条件 | 负责层 | 结果 |
+|---|---|---|
+| HTTP、空主机、URL 内嵌用户信息或 query/fragment | validate_webdav_input | invalid_input，不写配置 |
+| 首次保存未提供密码 | ConfigStore::save_webdav | invalid_input，不写 settings 或凭据 |
+| 测试连接未提供密码 | CloudSyncService | invalid_input，不保存草稿 |
+| Credential Manager 失败 | SecretStore | credential_error，不在日志回显密钥 |
+| 401 / 403、远端不可达、协议异常 | WebDAV adapter | cloud_authentication_failed / cloud_unavailable / cloud_protocol_error |
+
+### 5. Good / Base / Bad Cases
+
+- **Good**：用户保存 https 父目录和应用专用密码；应用仅创建 <parent>/SkillManage/，配置读取只返回地址和用户名。
+- **Base**：编辑已配置地址或用户名时密码留空；旧密码保持不变，测试连接若需要重新验证则要求用户显式输入。
+- **Bad**：用户填入 HTTP、含内嵌凭据的 HTTPS 地址、自签名证书或无权限目录；操作返回安全错误，不写入云端同级文件，也不泄露 Authorization。
+
+### 6. Tests Required
+
+- infra::config：旧默认配置、密码不落入 settings.json、空密码保留旧密钥、清除配置、HTTP/嵌入凭据拒绝。
+- infra::webdav：URL 仅落在 SkillManage/ 子目录，ETag/XML 和 history href 不可越界。
+- Windows 质量门禁：scripts/check-rust-windows.cmd；依赖变更后用 cargo tree -e features -p reqwest@0.12.28 确认存在 rustls-native-certs 且没有启用 native-tls。
+
+### 7. Wrong vs Correct
+
+#### Wrong
+
+    credential: Arc::new(CredentialStore::default())
+
+这会在 Windows 的 unit struct 适配器上触发 Clippy，并把平台形状的隐式假设泄漏到通用配置层。
+
+#### Correct
+
+    credential: default_secret_store()
+
+把 cfg 分支保留在 adapter 构造边界，使 Windows Credential Manager 与测试内存密钥存储能够独立演进。
+
 ## LLM 分析流程
 
 `src-tauri/src/infra/llm.rs::LlmService::analyze_skill()` 的当前顺序：

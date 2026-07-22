@@ -23,6 +23,12 @@ UI 不跨过 command 直接理解 SQL schema、物理目录移动、Credential M
 |---|---|---|
 | `api.llmConfig()` | `get_llm_config` | `LlmConfig` |
 | `api.updateLlmConfig()` | `update_llm_config` | `LlmConfig` |
+| `api.webdavConfig()` | `get_webdav_config` | `WebDavConfig`（不含密码） |
+| `api.testWebDavConnection()` | `test_webdav_connection` | `WebDavConnectionResult`（不保存草稿） |
+| `api.updateWebDavConfig()` | `update_webdav_config` | `WebDavConfig`（不含密码） |
+| `api.clearWebDavConfig()` | `clear_webdav_config` | `()` |
+| `api.previewCloudSync()` | `preview_cloud_sync` | `CloudSyncPreview` |
+| `api.applyCloudSync()` | `apply_cloud_sync` | `CloudSyncResult` |
 | `api.agents()` | `list_agents` | `Vec<Agent>` |
 | `api.addAgent()` | `create_agent` | `Agent` |
 | `api.deleteAgent()` | `delete_agent` | `()` |
@@ -40,6 +46,14 @@ UI 不跨过 command 直接理解 SQL schema、物理目录移动、Credential M
 | `api.openPath()` | `open_path` | `()` |
 
 Rust command 还必须出现在 `src-tauri/src/lib.rs::generate_handler![]`。表中任一行变化时核对四处：command 函数、handler 注册、`api.ts` wrapper、调用者。
+
+### 云同步预览与执行
+
+- 读取 WebDAV 配置只能返回 endpoint、username、configured；password 只在更新/测试的输入 payload 中短暂出现，不能回到 DTO、错误或日志。
+- preview_cloud_sync 只读取两端状态并生成短时 preview id；React 必须展示每项上传、下载、删除、跳过和冲突，取消或关闭预览不能执行写入。
+- apply_cloud_sync 接收 previewId 与每项 CloudSyncConflictResolution。前端参数键是 previewId，Rust 参数名是 preview_id；所有冲突未选择时 UI 禁止提交。
+- 预览过期、远端 ETag 变化或本机快照变化返回 cloud_preview_stale；调用者按稳定错误 code 提示重新预览，不能重试旧 id 或按中文错误文本分支。
+- CloudSyncResult 的 partial_failure 和 warnings 是正常的部分成功事实来源；成功或部分成功后重新读取 Agents 与 Skills，不在 UI 手工猜测文件系统结果。
 
 ## 命名与序列化
 
