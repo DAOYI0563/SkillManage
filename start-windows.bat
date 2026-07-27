@@ -1,8 +1,9 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-if exist "artifacts\SkillManage-0.2.1\SkillManage.exe" (
-  start "" "artifacts\SkillManage-0.2.1\SkillManage.exe"
+for /f "usebackq delims=" %%i in (`powershell.exe -NoProfile -Command "(Get-Content -Raw 'src-tauri\tauri.conf.json' | ConvertFrom-Json).version"`) do set "APP_VERSION=%%i"
+if defined APP_VERSION if exist "artifacts\SkillManage-%APP_VERSION%\SkillManage.exe" (
+  start "" "artifacts\SkillManage-%APP_VERSION%\SkillManage.exe"
   exit /b 0
 )
 echo Release executable not found. Building SkillManage first...

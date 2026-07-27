@@ -1,4 +1,4 @@
-# SkillManage 0.2
+# SkillManage 0.3
 
 Windows 本地 Agent Skill 管理器。新版使用 **Tauri 2 + Rust + React/TypeScript**，不再运行 Python、FastAPI、Uvicorn、PySide6 或本地 HTTP 服务。
 
@@ -6,13 +6,13 @@ Windows 本地 Agent Skill 管理器。新版使用 **Tauri 2 + Rust + React/Typ
 
 源码仓库不跟踪安装包、可执行文件或其他构建产物。正式二进制应在完成独立的构建来源与隐私审计后，通过 [GitHub Releases](https://github.com/DaoyiWeiwo/SkillManage/releases) 分发；当前源码发布不包含二进制附件。
 
-在 Windows 本地执行正式构建后，以下文件会生成到 `artifacts/SkillManage-0.2.1/`。该目录已被 `.gitignore` 排除：
+在 Windows 本地执行正式构建后，以下文件会生成到 `artifacts/SkillManage-0.3.0/`。该目录已被 `.gitignore` 排除：
 
 | 文件 | 用途 |
 |---|---|
-| `SkillManage_0.2.1_x64-setup.exe` | 推荐的 Windows 安装程序 |
-| `SkillManage_0.2.1_x64_en-US.msi` | MSI 安装包 |
-| `SkillManage_0.2.1_x64-portable.zip` | 绿色便携版 |
+| `SkillManage_0.3.0_x64-setup.exe` | 推荐的 Windows 安装程序 |
+| `SkillManage_0.3.0_x64_en-US.msi` | MSI 安装包 |
+| `SkillManage_0.3.0_x64-portable.zip` | 绿色便携版 |
 | `SkillManage.exe` | 单文件主程序 |
 | `SHA256SUMS.txt` | SHA-256 校验值 |
 
@@ -31,6 +31,7 @@ start-windows.bat
 - 支持 Windows 本地路径、盘符路径、网络盘、UNC 路径和 WSL UNC 路径。
 - 路径暂时不可访问时显示“路径离线”，保留 SQLite 索引，不误判为已删除。
 - 同时扫描 `<root>` 与相邻的 `<root>.disabled`。
+- 点击 Skill 卡片可在不离开当前列表的情况下查看双语摘要、标签、描述以及各 Agent 的安装状态和路径；复选框独立用于批量操作。
 - 点击 Agent 图标可启用/停用 Skill，并真实移动目录。
 - 将 Skill 安全复制到其他 Agent。
 - 删除前展示精确目录，并限制删除范围为已登记 Agent 根目录的直接 Skill 子目录。
@@ -95,7 +96,9 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 frontend/src/
   api.ts                 # 唯一 Tauri IPC 适配层
   skill-groups.ts        # Skill 聚合与展示模型
+  components/ModalDialog.tsx
   components/SkillCard.tsx
+  components/SkillDetailDialog.tsx
   main.tsx
 src-tauri/src/
   contracts/             # 可序列化 IPC contracts
