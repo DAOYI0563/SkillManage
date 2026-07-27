@@ -1,6 +1,6 @@
 {
   "name": "skillmanage-frontend",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,6 +12,7 @@
   "dependencies": {
     "@tauri-apps/api": "^2.11.1",
     "@vitejs/plugin-react": "latest",
+    "lucide-react": "^1.27.0",
     "react": "latest",
     "react-dom": "latest",
     "typescript": "latest",

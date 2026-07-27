@@ -8,6 +8,22 @@ export type SkillGroup = {
   category: string
 }
 
+export function parseFunctionTags(value: string | null | undefined): string[] {
+  if (!value?.trim()) return []
+  try {
+    const parsed: unknown = JSON.parse(value)
+    if (!Array.isArray(parsed)) return []
+    return Array.from(new Set(
+      parsed
+        .filter((tag): tag is string => typeof tag === 'string')
+        .map((tag) => tag.trim())
+        .filter(Boolean)
+    ))
+  } catch {
+    return []
+  }
+}
+
 function limitChineseSummary(value: string) {
   const normalized = value.replace(/\s+/g, ' ').trim()
   const first = normalized.match(/^.+?[。！？!?]/)?.[0] ?? normalized

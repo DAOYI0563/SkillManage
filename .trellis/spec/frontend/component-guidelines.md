@@ -74,6 +74,47 @@ onClick={(event) => {
 - 删除等破坏性操作由业务容器生成精确路径预览并确认；`SkillCard` 只上抛 `onDelete`。
 - 确认文案必须说明删除文件还是只移除配置。参考 `main.tsx` 的 Skill 删除与 Agent 移除采用不同文案。
 
+### 共用 Modal 合同
+
+可关闭的业务弹窗使用 `ModalDialog`，由父层 React `open` 保持唯一业务事实源。`ModalDialog` 可以持有仅用于退出帧的局部 `closing` 展示状态，但调用者不得直接操作 DOM `close()`；`busy` 为 true 时关闭按钮、Escape 和遮罩都必须失效。
+
+`ModalDialog.children` 是 render prop，向弹窗内容提供统一的 `requestClose()`。所有页头、页脚关闭按钮都必须调用它；Escape 与遮罩也走同一路径。`requestClose()` 先进入退出状态，surface transition 完成后才调用父层 `onClose()`，这样 React 不会在第一帧就卸载 dialog：
+
+```tsx
+// 错误：父状态立即变 false，退出 transition 没有 DOM 可以播放。
+<ModalDialog open={open} onClose={onClose}>
+  {() => <button onClick={onClose}>关闭</button>}
+</ModalDialog>
+
+// 正确：ModalDialog 控制短暂的 closing 展示状态，父层仍拥有 open。
+<ModalDialog open={open} onClose={onClose}>
+  {(requestClose) => <button onClick={requestClose}>关闭</button>}
+</ModalDialog>
+```
+
+当前 motion 合同是：surface 进入 `180ms`、退出 `140ms`，backdrop 进入 `160ms`、退出 `120ms`；只动画 opacity、transform 与 backdrop 色值。进入起点为 `translateY(8px) scale(.985)`，使用 `@starting-style` 和 ease-out；退出由 `data-closing` 驱动并使用 ease-in。transition 结束是主完成信号，同时保留有限 fallback，避免浏览器未派发事件时弹窗卡死。`prefers-reduced-motion: reduce` 下 surface 必须是 `transform: none`、无动画，并直接调用父层关闭。
+
+`ModalDialog` 打开后把焦点移入窗体并约束焦点，关闭后恢复到触发控件。同步打开时可从 `document.activeElement` 捕获触发项；异步打开若会先把触发按钮设为 disabled，必须传稳定的 `returnFocusRef`，因为按钮被禁用后 `document.activeElement` 会先退回 `body`。
+
+```tsx
+// 错误：preview 期间 loading 会禁用按钮，dialog 挂载时已丢失触发项。
+<button disabled={loading} onClick={loadPreview}>云同步</button>
+<ModalDialog open={preview !== null} onClose={close}>
+  {(requestClose) => <button onClick={requestClose}>关闭</button>}
+</ModalDialog>
+
+// 正确：异步流程显式声明关闭后的返回焦点目标。
+const triggerRef = useRef<HTMLButtonElement>(null)
+<button ref={triggerRef} disabled={loading} onClick={loadPreview}>云同步</button>
+<ModalDialog open={preview !== null} returnFocusRef={triggerRef} onClose={close}>
+  {(requestClose) => <button onClick={requestClose}>关闭</button>}
+</ModalDialog>
+```
+
+验证至少覆盖：进入存在非最终 opacity/transform 中间帧；关闭 16ms 后仍在 top layer、完成后才卸载；关闭按钮、Escape、遮罩时序一致；初始焦点在窗内；Tab/Shift+Tab 不进入背景；禁用当前焦点控件时焦点仍留在窗内；busy 期间不能关闭；关闭后焦点回到触发项；打开期间背景不可滚动；reduced-motion 没有位移、缩放或关闭等待。
+
+> **自动化 gotcha**：Chromium 的 dialog close watcher 需要可信用户激活才能产生可取消的 Escape `cancel` 事件。用 `element.click()` 合成打开时，CDP Escape 可能得到 `cancelable=false` 并立即离开 top layer，造成错误失败。Escape 动效回归应以 CDP/Playwright 可信鼠标点击打开卡片，再发送真实 Escape，并同时断言 `event.defaultPrevented` 与 `dialog.open`。
+
 ## 常见错误
 
 - 在叶组件中导入 `api`，导致视图与 Tauri command 耦合。

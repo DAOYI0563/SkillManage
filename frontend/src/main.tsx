@@ -1,5 +1,22 @@
-import React, { FormEvent, useEffect, useMemo, useState } from 'react'
+import React, { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import {
+  CheckSquare2,
+  ChevronRight,
+  Cloud,
+  LayoutGrid,
+  Plus,
+  Power,
+  PowerOff,
+  RefreshCw,
+  RotateCcw,
+  ScanLine,
+  Search,
+  Settings,
+  Sparkles,
+  Trash2,
+  X
+} from 'lucide-react'
 import {
   type Agent,
   type AnalyzeJob,
@@ -16,6 +33,7 @@ import {
 } from './api'
 import { CloudSyncDialog } from './components/CloudSyncDialog'
 import { SkillCard } from './components/SkillCard'
+import { SkillDetailDialog } from './components/SkillDetailDialog'
 import { SystemSettingsDialog } from './components/SystemSettingsDialog'
 import { agentIcon, groupSkills, summarizeUniqueSkills, type SkillGroup } from './skill-groups'
 import './styles.css'
@@ -40,6 +58,8 @@ function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [cloudSyncOpen, setCloudSyncOpen] = useState(false)
   const [cloudSyncPreview, setCloudSyncPreview] = useState<CloudSyncPreview | null>(null)
+  const [detailGroupKey, setDetailGroupKey] = useState<string | null>(null)
+  const cloudSyncTriggerRef = useRef<HTMLButtonElement>(null)
 
   const selectedAgent = useMemo(
     () => agents.find((agent) => agent.id === selectedAgentId) ?? null,
@@ -49,7 +69,15 @@ function App() {
     () => selectedAgentId === null ? skills : skills.filter((skill) => skill.agent_id === selectedAgentId),
     [skills, selectedAgentId]
   )
-  const skillGroups = useMemo(() => groupSkills(filteredSkills), [filteredSkills])
+  const allSkillGroups = useMemo(() => groupSkills(skills), [skills])
+  const skillGroups = useMemo(
+    () => selectedAgentId === null ? allSkillGroups : groupSkills(filteredSkills),
+    [allSkillGroups, filteredSkills, selectedAgentId]
+  )
+  const detailGroup = useMemo(
+    () => detailGroupKey === null ? null : allSkillGroups.find((group) => group.key === detailGroupKey) ?? null,
+    [allSkillGroups, detailGroupKey]
+  )
   const categories = useMemo(
     () => Array.from(new Set(skillGroups.map((group) => group.category))).sort(),
     [skillGroups]
@@ -140,11 +168,15 @@ function App() {
   }, [agents, selectedAgentId])
 
   useEffect(() => {
+    if (detailGroupKey !== null && detailGroup === null) setDetailGroupKey(null)
+  }, [detailGroup, detailGroupKey])
+
+  useEffect(() => {
     function clearCardSelectionFromBlankArea(event: MouseEvent) {
       const target = event.target
       if (!(target instanceof Element)) return
       if (target.closest('.skill-card')) return
-      if (target.closest('button, input, select, textarea, label, a, [role="button"], .settings-dialog, .cloud-sync-dialog')) return
+      if (target.closest('button, input, select, textarea, label, a, dialog, [role="button"]')) return
       setSelectedKeys(new Set())
     }
 
@@ -463,13 +495,15 @@ function App() {
             <h1>SkillManage</h1>
             <p>按 Skill 管理，按功能分类展示</p>
           </div>
-          <button className="sidebar-toggle" aria-label="折叠侧栏">‹‹</button>
         </div>
 
         <section className="panel add-panel">
           <div className="panel-heading">
             <h2>添加 Agent 路径</h2>
-            <button className="mini-action" type="submit" form="add-agent-form" disabled={loading || !newAgentName.trim() || !newAgentPath.trim()}>＋ 添加</button>
+            <button className="mini-action" type="submit" form="add-agent-form" disabled={loading || !newAgentName.trim() || !newAgentPath.trim()}>
+              <Plus aria-hidden="true" />
+              添加
+            </button>
           </div>
           <form id="add-agent-form" onSubmit={handleAddAgent}>
             <input value={newAgentName} onChange={(e) => setNewAgentName(e.target.value)} placeholder="Agent 名称，例如 Gemini" />
@@ -501,16 +535,25 @@ function App() {
         <section className="agent-list">
           <div className="section-header">
             <div className="section-title">Agents</div>
-            <button className="icon-button" title="刷新" onClick={() => run(loadAgents)} disabled={loading}>↻</button>
+            <button className="icon-button" title="刷新 Agent" aria-label="刷新 Agent" onClick={() => run(loadAgents)} disabled={loading}>
+              <RefreshCw aria-hidden="true" />
+            </button>
           </div>
           <div
             className={`agent-item clickable ${selectedAgentId === null ? 'active' : ''}`}
             role="button"
             tabIndex={0}
+            aria-pressed={selectedAgentId === null}
             onClick={() => handleSelectAgent(null)}
-            onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') handleSelectAgent(null) }}
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                handleSelectAgent(null)
+              }
+            }}
           >
-            <span className="agent-item-icon grid-icon">▦</span>
+            <span className="agent-item-icon grid-icon"><LayoutGrid aria-hidden="true" /></span>
             <span>
               <strong>全部 Agents</strong>
               <small>{skills.filter((skill) => skill.status === 'active').length} active skills</small>
@@ -523,8 +566,15 @@ function App() {
               key={agent.id}
               role="button"
               tabIndex={0}
+              aria-pressed={selectedAgentId === agent.id}
               onClick={() => handleSelectAgent(agent.id)}
-              onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') handleSelectAgent(agent.id) }}
+              onKeyDown={(event) => {
+                if (event.target !== event.currentTarget) return
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  handleSelectAgent(agent.id)
+                }
+              }}
             >
               <span className="agent-item-icon">
                 {agentIcon(agent.name).src ? <img src={agentIcon(agent.name).src} alt="" /> : agentIcon(agent.name).label}
@@ -535,13 +585,18 @@ function App() {
               </span>
               <span className="agent-actions">
                 <span className="count-badge">{activeSkillCountByAgent.get(agent.id) ?? agent.skill_count}</span>
-                <button title="移除配置" className="icon-button" onClick={(event) => { event.stopPropagation(); handleDeleteAgent(agent) }}>×</button>
+                <button title={`移除 ${agent.name} 配置`} aria-label={`移除 ${agent.name} 配置`} className="icon-button" onClick={(event) => { event.stopPropagation(); handleDeleteAgent(agent) }}>
+                  <X aria-hidden="true" />
+                </button>
               </span>
             </div>
           ))}
         </section>
 
-        <button className="system-link" onClick={() => setSettingsOpen(true)}>⚙ 系统设置 <span>›</span></button>
+        <button className="system-link" onClick={(event) => { event.currentTarget.focus(); setSettingsOpen(true) }}>
+          <span><Settings aria-hidden="true" />系统设置</span>
+          <ChevronRight aria-hidden="true" />
+        </button>
       </aside>
 
       <section className="content">
@@ -554,28 +609,31 @@ function App() {
 
         <div className="toolbar">
           <div className="toolbar-actions">
-            <input className="search-input" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="搜索 skill / 中文总结 / agent" />
-            <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+            <label className="search-control">
+              <Search aria-hidden="true" />
+              <input className="search-input" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="搜索 Skill、总结或 Agent" aria-label="搜索 Skill" />
+            </label>
+            <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} aria-label="按分类筛选">
               <option value="all">全部分类</option>
               {categories.map((category) => <option value={category} key={category}>{category}</option>)}
             </select>
-            <button onClick={() => run(loadSkills)} disabled={loading}>↻ 刷新</button>
-            <button onClick={handleSyncAll} disabled={loading || busy || agents.length === 0}>↻ 扫描本地</button>
-            <button className="primary-lite" onClick={handleOpenCloudSync} disabled={loading || busy}>☁ 云同步</button>
-            <button className="primary" onClick={() => handleAnalyzeAll(false)} disabled={!llmConfig?.configured || loading || busy || agents.length === 0}>✦ AI 分析</button>
-            <button onClick={() => handleAnalyzeAll(true)} disabled={!llmConfig?.configured || loading || busy || agents.length === 0}>重新分析</button>
+            <button onClick={() => run(loadSkills)} disabled={loading}><RefreshCw aria-hidden="true" />刷新</button>
+            <button onClick={handleSyncAll} disabled={loading || busy || agents.length === 0}><ScanLine aria-hidden="true" />扫描本地</button>
+            <button ref={cloudSyncTriggerRef} className="primary-lite" onClick={handleOpenCloudSync} disabled={loading || busy}><Cloud aria-hidden="true" />云同步</button>
+            <button className="primary" onClick={() => handleAnalyzeAll(false)} disabled={!llmConfig?.configured || loading || busy || agents.length === 0}><Sparkles aria-hidden="true" />AI 分析</button>
+            <button onClick={() => handleAnalyzeAll(true)} disabled={!llmConfig?.configured || loading || busy || agents.length === 0}><RotateCcw aria-hidden="true" />重新分析</button>
           </div>
         </div>
 
         <div className="meta-line">{selectedAgent ? `${selectedAgent.name} · ` : ''}共 {visibleGroups.length} 个 skill · 已选择 {selectedGroups.length} 个 · 亮起 Agent 图标 = 使用中，变暗 = 暂不使用</div>
         <div className="batch-bar">
-          <span className="batch-summary"><i />已选择 {selectedGroups.length} 项</span>
+          <span className="batch-summary"><CheckSquare2 aria-hidden="true" />已选择 {selectedGroups.length} 项</span>
           <button onClick={toggleVisibleSelection} disabled={visibleGroups.length === 0 || loading || busy}>{allVisibleSelected ? '取消选择当前结果' : '选择当前结果'}</button>
           <button onClick={clearSelection} disabled={selectedGroups.length === 0 || loading || busy}>清空选择</button>
-          <button className="primary-lite" onClick={() => handleAnalyzeGroups(selectedGroups)} disabled={!llmConfig?.configured || selectedGroups.length === 0 || loading || busy}>✦ 批量 AI 分析</button>
-          <button onClick={() => handleSetGroupsStatus(selectedGroups, 'active')} disabled={selectedGroups.length === 0 || loading || busy}>▷ 批量点亮</button>
-          <button onClick={() => handleSetGroupsStatus(selectedGroups, 'inactive')} disabled={selectedGroups.length === 0 || loading || busy}>Ⅱ 批量熄灭</button>
-          <button className="danger" onClick={() => handleDeleteGroups(selectedGroups)} disabled={selectedGroups.length === 0 || loading || busy}>⌫ 批量删除</button>
+          <button className="primary-lite" onClick={() => handleAnalyzeGroups(selectedGroups)} disabled={!llmConfig?.configured || selectedGroups.length === 0 || loading || busy}><Sparkles aria-hidden="true" />批量 AI 分析</button>
+          <button onClick={() => handleSetGroupsStatus(selectedGroups, 'active')} disabled={selectedGroups.length === 0 || loading || busy}><Power aria-hidden="true" />批量启用</button>
+          <button onClick={() => handleSetGroupsStatus(selectedGroups, 'inactive')} disabled={selectedGroups.length === 0 || loading || busy}><PowerOff aria-hidden="true" />批量停用</button>
+          <button className="danger" onClick={() => handleDeleteGroups(selectedGroups)} disabled={selectedGroups.length === 0 || loading || busy}><Trash2 aria-hidden="true" />批量删除</button>
         </div>
         {message && <div className="notice success">{message}</div>}
         {error && <div className="notice error">{error}</div>}
@@ -602,6 +660,7 @@ function App() {
                   checked={selectedKeys.has(group.key)}
                   disabled={loading || busy}
                   llmConfigured={Boolean(llmConfig?.configured)}
+                  onOpenDetails={setDetailGroupKey}
                   onToggleSelect={toggleSelect}
                   onAgentClick={handleAgentIconClick}
                   onAnalyze={(item) => handleAnalyzeGroups([item])}
@@ -613,9 +672,17 @@ function App() {
         </div>
 
         {!loading && visibleGroups.length === 0 && (
-          <div className="empty">当前筛选/搜索下没有 skill。可以清空搜索、切换分类，或点击“手动同步全部”重新扫描。</div>
+          <div className="empty">当前筛选或搜索下没有 Skill。可以清空搜索、切换分类，或扫描本地目录。</div>
         )}
       </section>
+      <SkillDetailDialog
+        open={detailGroup !== null}
+        group={detailGroup}
+        agents={agents}
+        busy={loading || busy}
+        onClose={() => setDetailGroupKey(null)}
+        onOpenPath={(path) => run(() => api.openPath(path))}
+      />
       <SystemSettingsDialog
         open={settingsOpen}
         agents={agents}
@@ -631,6 +698,7 @@ function App() {
         open={cloudSyncOpen}
         preview={cloudSyncPreview}
         busy={loading || busy}
+        returnFocusRef={cloudSyncTriggerRef}
         onClose={handleCloseCloudSync}
         onApply={handleApplyCloudSync}
       />

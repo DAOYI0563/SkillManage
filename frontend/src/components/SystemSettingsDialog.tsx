@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
+import { PlugZap, Save, Unplug, X } from 'lucide-react'
 import type { Agent, WebDavConfig, WebDavConfigUpdate, WebDavConnectionResult } from '../api'
+import { ModalDialog } from './ModalDialog'
 
 type Props = {
   open: boolean
@@ -47,7 +49,7 @@ export function SystemSettingsDialog({
 
   if (!open) return null
 
-  const isBusy = busy || webdavAction !== null
+  const isBusy = busy || savingId !== null || webdavAction !== null
 
   function webdavPayload(): WebDavConfigUpdate {
     return {
@@ -117,111 +119,126 @@ export function SystemSettingsDialog({
   }
 
   return (
-    <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !isBusy) onClose() }}>
-      <section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="system-settings-title">
-        <header>
-          <div>
-            <h2 id="system-settings-title">系统设置</h2>
-            <p>修改 Agent 的 Skills 根目录，并配置可选的 WebDAV 云同步。</p>
-          </div>
-          <button className="dialog-close" onClick={onClose} disabled={isBusy} aria-label="关闭系统设置">×</button>
-        </header>
-
-        <div className="settings-warning">
-          保存新路径会清除该 Agent 的旧索引并立即扫描新目录，但不会删除或移动旧目录中的文件。
-        </div>
-        {saveError && <div className="settings-error">{saveError}</div>}
-
-        <div className="agent-path-settings">
-          {agents.map((agent) => {
-            const value = drafts[agent.id] ?? agent.skills_path
-            const changed = value.trim() !== agent.skills_path
-            return (
-              <div className="agent-path-row" key={agent.id}>
-                <div className="agent-path-meta">
-                  <strong>{agent.name}</strong>
-                  <span className={agent.availability === 'online' ? 'path-online' : 'path-offline'}>
-                    {agent.availability === 'online' ? '当前路径在线' : '当前路径离线'}
-                  </span>
-                </div>
-                <input
-                  value={value}
-                  onChange={(event) => setDrafts((current) => ({ ...current, [agent.id]: event.target.value }))}
-                  placeholder="例如 C:\\Users\\you\\.codex\\skills 或 \\\\wsl.localhost\\Ubuntu\\home\\you\\.codex\\skills"
-                  disabled={isBusy}
-                />
-                <button
-                  className="primary"
-                  onClick={() => savePath(agent)}
-                  disabled={isBusy || savingId !== null || !changed || !value.trim()}
-                >
-                  {savingId === agent.id ? '保存并同步中…' : '保存并同步'}
-                </button>
-              </div>
-            )
-          })}
-          {agents.length === 0 && <div className="settings-empty">还没有 Agent，请先在左侧添加 Agent 路径。</div>}
-        </div>
-
-        <section className="webdav-settings" aria-labelledby="webdav-settings-title">
-          <div className="webdav-heading">
+    <ModalDialog
+      open={open}
+      busy={isBusy}
+      labelledBy="system-settings-title"
+      describedBy="system-settings-description"
+      className="settings-dialog"
+      onClose={onClose}
+    >
+      {(requestClose) => (
+        <>
+          <header className="modal-header">
             <div>
-              <h3 id="webdav-settings-title">WebDAV 云同步</h3>
-              <p>{webdavConfig?.configured ? '已配置；密码不会回显。' : '未配置；仅在保存后可手动发起云同步。'}</p>
+              <h2 id="system-settings-title">系统设置</h2>
+              <p id="system-settings-description">修改 Agent 的 Skills 根目录，并配置可选的 WebDAV 云同步。</p>
             </div>
-            <span className={webdavConfig?.configured ? 'status-dot ok' : 'status-dot warn'}>{webdavConfig?.configured ? '已配置' : '未配置'}</span>
-          </div>
-          <div className="webdav-security-note">
-            仅支持受系统信任证书保护的 HTTPS 与 Basic Auth。应用只管理您填写地址下的 <code>SkillManage/</code> 子目录；服务端能够读取同步的 Skill 内容，请不要同步含密钥的 Skill。
-          </div>
-          <div className="webdav-form">
-            <label>
-              <span>WebDAV 地址</span>
-              <input
-                value={webdavDraft.endpoint}
-                onChange={(event) => setWebdavDraft((current) => ({ ...current, endpoint: event.target.value }))}
-                placeholder="https://dav.example.com/remote.php/dav/files/your-user"
-                disabled={isBusy}
-                inputMode="url"
-              />
-            </label>
-            <label>
-              <span>用户名</span>
-              <input
-                value={webdavDraft.username}
-                onChange={(event) => setWebdavDraft((current) => ({ ...current, username: event.target.value }))}
-                placeholder="用户名"
-                disabled={isBusy}
-                autoComplete="username"
-              />
-            </label>
-            <label>
-              <span>密码 / 应用专用密码</span>
-              <input
-                value={webdavDraft.password ?? ''}
-                onChange={(event) => setWebdavDraft((current) => ({ ...current, password: event.target.value }))}
-                placeholder={webdavConfig?.configured ? '留空可保留已保存密码；测试连接时需重新填写' : '不会保存到 settings.json'}
-                disabled={isBusy}
-                type="password"
-                autoComplete="new-password"
-              />
-            </label>
-          </div>
-          <div className="webdav-actions">
-            <button onClick={testWebDav} disabled={isBusy || !webdavDraft.endpoint.trim() || !webdavDraft.username.trim() || !webdavDraft.password?.trim()}>
-              {webdavAction === 'test' ? '测试连接中…' : '测试连接'}
+            <button className="icon-button modal-close" onClick={requestClose} disabled={isBusy} title="关闭" aria-label="关闭系统设置">
+              <X aria-hidden="true" />
             </button>
-            <button className="primary" onClick={saveWebDav} disabled={isBusy || !webdavDraft.endpoint.trim() || !webdavDraft.username.trim()}>
-              {webdavAction === 'save' ? '安全保存中…' : '保存 WebDAV 配置'}
-            </button>
-            <button className="ghost-danger" onClick={clearWebDav} disabled={isBusy || !webdavConfig?.configured}>
-              {webdavAction === 'clear' ? '断开中…' : '断开云同步'}
-            </button>
+          </header>
+
+          <div className="settings-warning">
+            保存新路径会清除该 Agent 的旧索引并立即扫描新目录，但不会删除或移动旧目录中的文件。
           </div>
-          {webdavNotice && <div className="settings-notice">{webdavNotice}</div>}
-          {webdavError && <div className="settings-error">{webdavError}</div>}
-        </section>
-      </section>
-    </div>
+          {saveError && <div className="settings-error">{saveError}</div>}
+
+          <div className="agent-path-settings">
+            {agents.map((agent) => {
+              const value = drafts[agent.id] ?? agent.skills_path
+              const changed = value.trim() !== agent.skills_path
+              return (
+                <div className="agent-path-row" key={agent.id}>
+                  <div className="agent-path-meta">
+                    <strong>{agent.name}</strong>
+                    <span className={agent.availability === 'online' ? 'path-online' : 'path-offline'}>
+                      {agent.availability === 'online' ? '当前路径在线' : '当前路径离线'}
+                    </span>
+                  </div>
+                  <input
+                    value={value}
+                    onChange={(event) => setDrafts((current) => ({ ...current, [agent.id]: event.target.value }))}
+                    placeholder="例如 C:\\Users\\you\\.codex\\skills 或 \\\\wsl.localhost\\Ubuntu\\home\\you\\.codex\\skills"
+                    disabled={isBusy}
+                  />
+                  <button
+                    className="primary"
+                    onClick={() => savePath(agent)}
+                    disabled={isBusy || savingId !== null || !changed || !value.trim()}
+                  >
+                    <Save aria-hidden="true" />
+                    {savingId === agent.id ? '保存并同步中…' : '保存并同步'}
+                  </button>
+                </div>
+              )
+            })}
+            {agents.length === 0 && <div className="settings-empty">还没有 Agent，请先在左侧添加 Agent 路径。</div>}
+          </div>
+
+          <section className="webdav-settings" aria-labelledby="webdav-settings-title">
+            <div className="webdav-heading">
+              <div>
+                <h3 id="webdav-settings-title">WebDAV 云同步</h3>
+                <p>{webdavConfig?.configured ? '已配置；密码不会回显。' : '未配置；仅在保存后可手动发起云同步。'}</p>
+              </div>
+              <span className={webdavConfig?.configured ? 'status-dot ok' : 'status-dot warn'}>{webdavConfig?.configured ? '已配置' : '未配置'}</span>
+            </div>
+            <div className="webdav-security-note">
+              仅支持受系统信任证书保护的 HTTPS 与 Basic Auth。应用只管理您填写地址下的 <code>SkillManage/</code> 子目录；服务端能够读取同步的 Skill 内容，请不要同步含密钥的 Skill。
+            </div>
+            <div className="webdav-form">
+              <label>
+                <span>WebDAV 地址</span>
+                <input
+                  value={webdavDraft.endpoint}
+                  onChange={(event) => setWebdavDraft((current) => ({ ...current, endpoint: event.target.value }))}
+                  placeholder="https://dav.example.com/remote.php/dav/files/your-user"
+                  disabled={isBusy}
+                  inputMode="url"
+                />
+              </label>
+              <label>
+                <span>用户名</span>
+                <input
+                  value={webdavDraft.username}
+                  onChange={(event) => setWebdavDraft((current) => ({ ...current, username: event.target.value }))}
+                  placeholder="用户名"
+                  disabled={isBusy}
+                  autoComplete="username"
+                />
+              </label>
+              <label>
+                <span>密码 / 应用专用密码</span>
+                <input
+                  value={webdavDraft.password ?? ''}
+                  onChange={(event) => setWebdavDraft((current) => ({ ...current, password: event.target.value }))}
+                  placeholder={webdavConfig?.configured ? '留空可保留已保存密码；测试连接时需重新填写' : '不会保存到 settings.json'}
+                  disabled={isBusy}
+                  type="password"
+                  autoComplete="new-password"
+                />
+              </label>
+            </div>
+            <div className="webdav-actions">
+              <button onClick={testWebDav} disabled={isBusy || !webdavDraft.endpoint.trim() || !webdavDraft.username.trim() || !webdavDraft.password?.trim()}>
+                <PlugZap aria-hidden="true" />
+                {webdavAction === 'test' ? '测试连接中…' : '测试连接'}
+              </button>
+              <button className="primary" onClick={saveWebDav} disabled={isBusy || !webdavDraft.endpoint.trim() || !webdavDraft.username.trim()}>
+                <Save aria-hidden="true" />
+                {webdavAction === 'save' ? '安全保存中…' : '保存 WebDAV 配置'}
+              </button>
+              <button className="ghost-danger" onClick={clearWebDav} disabled={isBusy || !webdavConfig?.configured}>
+                <Unplug aria-hidden="true" />
+                {webdavAction === 'clear' ? '断开中…' : '断开云同步'}
+              </button>
+            </div>
+            {webdavNotice && <div className="settings-notice">{webdavNotice}</div>}
+            {webdavError && <div className="settings-error">{webdavError}</div>}
+          </section>
+        </>
+      )}
+    </ModalDialog>
   )
 }

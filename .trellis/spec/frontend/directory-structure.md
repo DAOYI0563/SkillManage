@@ -14,7 +14,10 @@ frontend/
     ├── api.ts                 # 唯一 Tauri IPC 与 DTO 边界
     ├── skill-groups.ts        # 纯聚合、排序、摘要与展示模型
     ├── components/
+    │   ├── CloudSyncDialog.tsx
+    │   ├── ModalDialog.tsx    # 共用原生 dialog、动效、焦点与关闭合同
     │   ├── SkillCard.tsx
+    │   ├── SkillDetailDialog.tsx
     │   └── SystemSettingsDialog.tsx
     ├── main.tsx               # App 装配、应用状态和用例处理器
     ├── styles.css             # 全局视觉 token 与组件类
@@ -44,6 +47,8 @@ frontend/
 ### `src/components/`
 
 - 放置可通过 props 完整描述的具名组件。
+- `ModalDialog` 统一原生 `<dialog>`、进入/退出展示状态、Escape/遮罩关闭、busy 保护、焦点进入/恢复和背景滚动锁；业务 Dialog 通过 render prop 的 `requestClose()` 接线，不复制这套生命周期。
+- `SkillDetailDialog` 只渲染 `SkillGroup` 详情并上抛打开目录意图，不直接调用 Tauri API。
 - 组件可拥有仅服务自身交互的短生命周期状态，如 `SystemSettingsDialog` 的路径草稿、保存中 ID 和局部错误。
 - 跨组件业务状态、数据刷新和破坏性确认仍由 `App` 或未来的领域 hook 负责。
 
