@@ -140,3 +140,38 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 5: 现代技能详情与 0.3.0 发布
+
+**Date**: 2026-07-27
+**Task**: 现代技能详情与 0.3.0 发布
+**Branch**: `master`
+
+### Summary
+
+优化技能详情弹窗与开关动画，统一模态关闭生命周期，完成 Windows 0.3.0 构建、校验和发布。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d30d6cb` | (see git log) |
+| `ccb67ac` | (see git log) |
+| `3feb76b` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

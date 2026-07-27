@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 4
+- **Total Sessions**: 5
 - **Last Active**: 2026-07-27
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~142 | Active |
+| `journal-1.md` | ~177 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 5 | 2026-07-27 | 现代技能详情与 0.3.0 发布 | `d30d6cb`, `ccb67ac`, `3feb76b` | `master` |
 | 4 | 2026-07-27 | 云同步逐 Skill 安全跳过收尾 | `77c259c`, `5980391` | `master` |
 | 3 | 2026-07-23 | WebDAV 云同步实现与验证 | `49a4395`, `ea7d34e` | `master` |
 | 2 | 2026-07-13 | Public GitHub Release | `28b39bb`, `32952b7` | `master` |
