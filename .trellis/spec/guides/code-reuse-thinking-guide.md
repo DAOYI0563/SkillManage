@@ -142,6 +142,14 @@ of that replay model.
 - [ ] Similar patterns follow same structure
 - [ ] Reducer/action transitions live in one reducer or command dispatcher
 
+## Shared Security Limits Across Layers
+
+安全上限同时被归档、传输、解包或预览消费时，数值本身也是跨模块契约。只提高生成端的上限会产生“预览可通过、执行上传被拒绝”的漂移。
+
+- [ ] 为每个安全限制保留一个可见且职责明确的常量所有者。
+- [ ] 搜索所有上传、下载、`Content-Length` 和实际字节检查，确认它们引用该常量而不是复制数值。
+- [ ] 为旧阈值以上和共享阈值以上各添加一个回归，防止上层调整时漏掉 transport。
+
 ---
 
 ## Gotcha: Python if/elif/else Exhaustive Check

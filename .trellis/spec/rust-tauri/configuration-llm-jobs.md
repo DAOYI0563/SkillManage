@@ -83,6 +83,101 @@ IPC 入口固定为 get_webdav_config、test_webdav_connection、update_webdav_c
 
 把 cfg 分支保留在 adapter 构造边界，使 Windows Credential Manager 与测试内存密钥存储能够独立演进。
 
+## Scenario：云同步预览中的不可归档 Skill
+
+### 1. Scope / Trigger
+
+当本机扫描已确认 Agent 在线、Skill 位于管理边界内，但 `package_skill()` 因归档安全限制或读取失败而无法生成内容哈希时使用。该失败只能保护该 Skill，不能放弃同一 Agent 的其他可同步项，也不能把缺少归档的项误判为本机删除。
+
+### 2. Signatures
+
+```rust
+pub fn plan_sync_with_protected_keys(
+    baseline: &CloudSyncManifest,
+    current_present: &[CloudSyncEntry],
+    remote: &CloudSyncManifest,
+    online_agents: &BTreeSet<String>,
+    protected_keys: &BTreeMap<CloudSyncKey, String>,
+    now: &str,
+) -> AppResult<CloudSyncPlan>;
+
+pub fn same_entry_versions(left: &[CloudSyncEntry], right: &[CloudSyncEntry]) -> bool;
+```
+
+`LocalSnapshot` 内部维护 `protected_keys`；`collect_local_snapshot_with_archiver()` 在测试中允许注入归档函数，生产入口仍使用 `package_skill()`。`same_snapshot()` 必须比较该集合，避免预览期间保护状态变化后执行旧预览；entry 集合则调用 `same_entry_versions()`，按 `CloudSyncKey` 及 `state`、`content_hash`、`status` 比较，不把重新采集产生的 `changed_at` 或历史展示字段 `deleted_at` 当作版本变化。
+
+### 3. Contracts
+
+- `protected_keys` 仅存在于本次 application/domain 规划中；不得写入 WebDAV manifest、SQLite 同步基线或新增 IPC DTO。
+- 单个 Agent 的 entries、paths 与 protected keys 必须先保存在 Agent 局部集合中；只有管理边界、目录名唯一性等 Agent 级校验全部完成后才能一起合并到 `LocalSnapshot`。若后续校验要求整 Agent 跳过，三类局部数据必须全部丢弃。
+- 每个 protected key 必须并入规划 key 集合，并优先产生既有 `CloudSyncOperation::Skip`；UI 复用 `reason` 展示目录名和安全说明。
+- 物化本机 tombstone 前必须排除 protected key。Skip 不得上传、下载、删除、覆盖或修改该 key 的云端清单条目。
+- `CloudArchiveUnsafe` 映射到固定的“未通过安全归档检查”说明；其他错误映射到固定的“无法安全读取”说明。不得把路径、原始 I/O 文本、Skill 内容或 debug 字符串带到预览。
+- 压缩包上限为 128 MiB；归档生成、WebDAV 上传前校验、下载响应的 `Content-Length` 校验和下载后的实际字节校验必须共享 `skill_archive::MAX_ARCHIVE_BYTES`，不得在 transport 层复制独立上限。未压缩内容上限仍为 256 MiB，文件数上限仍为 10,000，链接、路径穿越和非普通文件限制不变。
+- `changed_at` 是本次本机快照采集元数据，不能单独导致 `cloud_preview_stale`；内容哈希、状态、key、Agent target、在线状态或 protected key/reason 变化仍必须使旧预览失效，远端则继续以 ETag 保护。
+
+### 4. Validation & Error Matrix
+
+| 条件 | 负责层 | 结果 |
+|---|---|---|
+| 单项 `CloudArchiveUnsafe` | snapshot collector | 插入 protected key，生成逐项 Skip；同 Agent 继续收集 |
+| 单项 I/O 或其他归档错误 | snapshot collector | 插入 protected key，使用无路径的通用读取原因 |
+| Agent 根离线、扫描失败、管理边界异常或 active/inactive 重名 | Agent collector | 保持既有整 Agent 跳过语义，不将其标记为 online |
+| 已暂存 protected key 后才发现 Agent 级异常 | Agent collector | 丢弃该 Agent 的 entries、paths、protected keys 与 target，不向全局快照泄漏逐项状态 |
+| protected key 存在 baseline 但不在当前归档条目中 | domain planner | 不生成 tombstone、Delete、Download 或 conflict，只生成 Skip |
+| protected map/key/reason 在预览后变化 | apply precondition | 返回 `cloud_preview_stale`，要求重新预览 |
+| 本机仅重新采集导致 `changed_at`/`deleted_at` 不同 | apply precondition | 视为相同同步版本，允许执行当前预览 |
+| 本机 key、内容哈希、状态、Agent target 或在线状态变化 | apply precondition | 返回 `cloud_preview_stale`，要求重新预览 |
+
+### 5. Good / Base / Bad Cases
+
+- **Good**：同一 Codex Agent 有一个超限 Skill 和一个可归档 Skill；预览显示前者 Skip、后者正常 Upload/Download，执行只处理后者。
+- **Base**：内容未变但 preview/apply 之间发生新的快照采集；仅 `changed_at` 不同，执行仍继续。
+- **Bad**：仅把 `package_skill()` 失败改为 `continue`。缺失条目会被三方同步的 tombstone 物化，可能删除或覆盖仍然存在但无法安全读取的 Skill。
+
+### 6. Tests Required
+
+- domain：protected key 有 baseline/remote 条目时只产生 Skip，`local` 不变为 tombstone，且没有 conflict。
+- application：一个 Agent 中一项归档失败时保留其他可同步条目；Skip 原因不包含测试路径或原始错误；保护原因变化使 snapshot 不相等；仅 `changed_at` 不同仍相等，而内容哈希或状态变化使其不相等；若暂存 protected key 后发现 active/inactive 重名，断言整 Agent 的 entries、paths、protected keys、online、target 与目录名均未合并。
+- application integration：篡改 pending preview 的 `changed_at` 后 `apply()` 仍完成上传；远端 ETag 变化仍返回 `cloud_preview_stale`。
+- archive / transport：恰好 128 MiB 允许，超过 128 MiB 拒绝；WebDAV transport 还须验证旧 64 MiB 以上的对象可通过共享上限。256 MiB 内容、10,000 文件和安全解包回归继续通过。
+- Windows：运行 `scripts/check-rust-windows.cmd`；跨层展示仍运行前端 typecheck/build。
+
+### 7. Wrong vs Correct
+
+#### Wrong
+
+```rust
+let archive = match package_skill(&path) {
+    Ok(archive) => archive,
+    Err(_) => continue,
+};
+```
+
+这会使规划层把在线 Agent 中缺失的 baseline 条目视为删除。
+
+#### Correct
+
+```rust
+match package_skill(&path) {
+    Ok(archive) => {
+        agent_entries.push(CloudSyncEntry::present(
+            &agent.name,
+            directory_name,
+            &archive.content_hash,
+            status,
+            &now,
+        ));
+    }
+    Err(error) => {
+        agent_protected_keys.insert(key, package_skip_reason(&error).into());
+        continue;
+    }
+}
+```
+
+Agent 全部校验通过后再把 `agent_protected_keys` 合并到 snapshot；随后 planner 先把 protected key 转成 `CloudSyncOperation::Skip`，再处理普通三方同步规则。这样后置的 Agent 级失败不会泄漏已经暂存的逐项状态。
+
 ## LLM 分析流程
 
 `src-tauri/src/infra/llm.rs::LlmService::analyze_skill()` 的当前顺序：

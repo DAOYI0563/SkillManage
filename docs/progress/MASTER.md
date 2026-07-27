@@ -37,15 +37,15 @@
 ## Current Status
 
 **Active Phase**: Post-release maintenance（WebDAV 云同步已完成）
-**Active Task**: None（WebDAV 云同步待 Trellis 归档）
-**Blockers**: None（真实 WebDAV 冒烟需用户在应用内配置私有凭据，非代码阻塞）
+**Active Task**: None（07-23 云同步安全打包跳过已完成，待开始现代化技能详情 UI 规划）
+**Blockers**: None（真实 WebDAV 冒烟仍需用户在应用内配置私有凭据，非代码阻塞）
 
 ## Next Steps
 
-1. 通过 `https://github.com/DaoyiWeiwo/SkillManage` 维护公开源码。
-2. `artifacts/` 继续只保留本机构建产物；二进制附件经独立审计后再发布到 GitHub Releases。
-3. 用户在应用内配置自己的 HTTPS WebDAV 地址和凭据后，完成连接、首上传、第二设备下载、冲突、删除与历史的手动冒烟；不将凭据写入聊天、日志或仓库。
-4. 后续功能开发继续遵循项目级 Rust/Tauri Skill。
+1. 规划现代化技能详情 UI：卡片点击打开详情小窗，批量选择保留独立复选框，并完成键盘与焦点可访问性。
+2. 通过 `https://github.com/DaoyiWeiwo/SkillManage` 维护公开源码。
+3. `artifacts/` 继续只保留本机构建产物；二进制附件经独立审计后再发布到 GitHub Releases。
+4. 用户在应用内配置自己的 HTTPS WebDAV 地址和凭据后，完成连接、首上传、第二设备下载、冲突、删除与历史的手动冒烟；不将凭据写入聊天、日志或仓库。
 
 ## Adaptive Control State
 
@@ -98,6 +98,7 @@
 | 2026-07-12 | 系统设置修改 Skills 路径 | M | M | 10/10 | 0 | 0 | 17/17 IPC 对齐；Windows tests 16 passed；0.2.1 构建与启动验证通过 |
 | 2026-07-13 | 公开 GitHub 源码发布 | M | M | 10/10 | 0 | 0 | 前端构建、Windows tests 16 passed、legacy tests 17 passed；历史隐私审计与 SSH 推送通过 |
 | 2026-07-23 | WebDAV 云同步 | L | L | 10/10 | 0 | 0 | HTTPS Basic Auth、Credential Manager、预览/冲突/ETag/30 天历史完成；npm check 与 Windows Rust 40 tests 通过，真实服务冒烟待应用内私有配置 |
+| 2026-07-23 | 云同步安全打包跳过 | M | L | 10/10 | 1 | 2 | 两个用户授权 Claude Skill 已永久删除；逐 Skill protected Skip 防 tombstone；Agent 级失败前局部暂存 protected 状态；归档与 WebDAV 上传/下载共享 128 MiB 上限；修复仅因 `changed_at` 不同即 stale 的预览比较；npm check、Windows Rust 49 tests、最终 NSIS/MSI/portable 与 SHA-256 校验通过 |
 ## Session Log
 
 | Date | Session | Summary |

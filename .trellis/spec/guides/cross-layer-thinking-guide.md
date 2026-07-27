@@ -121,6 +121,18 @@ After implementation:
 - [ ] Checked that derived state points back to the source event identifier
       (`seq`, `id`, `version`) instead of inventing a second cursor
 
+## 预览到执行的保护性状态
+
+当预览先收集本机状态、稍后再执行云端/本机写入时，读取失败不能自动等价为“对象不存在”。
+
+- [ ] 将单项读取/校验失败表示为显式 protected/skip 状态，而不是从快照中静默丢失。
+- [ ] 先在单个父级对象的局部集合中暂存普通项与 protected 项；父级完整性校验失败时必须一起丢弃，不能把先遇到的逐项状态泄漏到全局快照。
+- [ ] 确认删除标记、差异规划和冲突判断都排除 protected key。
+- [ ] 沿用一个稳定的 UI/IPC 表示来展示跳过原因，不把底层路径、原始 I/O 文本或私人内容带过边界。
+- [ ] 让预览过期比较包含 protected key 和原因；可读性或安全状态恢复/恶化后必须重新预览。
+- [ ] 将预览新鲜度建立在业务版本（key、state、内容哈希、status）上，而不是每次采集的 `changed_at` 或展示历史时间；验证真实内容、状态、target、在线状态、protected 状态和远端 ETag 仍能使预览失效。
+- [ ] 验证 Skip 在执行阶段不会触发上传、下载、删除、覆盖或持久化错误状态。
+
 ---
 
 ## Cross-Platform Template Consistency
