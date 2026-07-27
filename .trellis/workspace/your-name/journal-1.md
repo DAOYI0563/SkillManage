@@ -106,3 +106,37 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 4: 云同步逐 Skill 安全跳过收尾
+
+**Date**: 2026-07-27
+**Task**: 云同步逐 Skill 安全跳过收尾
+**Branch**: `master`
+
+### Summary
+
+完成不可归档 Skill 的逐项保护、tombstone 防护、128 MiB 共享上限与预览版本比较；检查并修复 Agent 级校验前 protected 状态泄漏，Windows 49 项测试及最终安装产物校验通过。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `77c259c` | (see git log) |
+| `5980391` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
