@@ -2,6 +2,7 @@ use crate::contracts::CloudSyncManifest;
 use crate::domain::cloud_sync::validate_manifest;
 use crate::error::{AppError, AppResult};
 use crate::infra::config::validate_webdav_input;
+use crate::infra::skill_archive::MAX_ARCHIVE_BYTES;
 use crate::ports::webdav::{
     ManifestWriteCondition, RemoteManifest, WebDavTransport, WebDavTransportFactory,
 };
@@ -12,8 +13,6 @@ use quick_xml::reader::Reader;
 use reqwest::header::{ETAG, HeaderName, HeaderValue, IF_MATCH, IF_NONE_MATCH};
 use reqwest::{Client, Method, Response, StatusCode, Url};
 use std::sync::Arc;
-
-const MAX_OBJECT_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct WebDavClient {
@@ -214,30 +213,17 @@ impl WebDavTransport for WebDavClient {
         if !response.status().is_success() {
             return Err(status_error(response.status(), "下载云端 Skill 包"));
         }
-        if response
-            .content_length()
-            .is_some_and(|size| size > MAX_OBJECT_BYTES as u64)
-        {
-            return Err(AppError::CloudArchiveUnsafe(
-                "下载的 Skill 包超过安全上限".into(),
-            ));
+        if let Some(size) = response.content_length() {
+            ensure_object_size(size, "下载的 Skill 包超过安全上限")?;
         }
         let bytes = response.bytes().await.map_err(request_error)?.to_vec();
-        if bytes.len() > MAX_OBJECT_BYTES {
-            return Err(AppError::CloudArchiveUnsafe(
-                "下载的 Skill 包超过安全上限".into(),
-            ));
-        }
+        ensure_object_size(bytes.len() as u64, "下载的 Skill 包超过安全上限")?;
         Ok(bytes)
     }
 
     async fn put_object_if_absent(&self, content_hash: &str, archive: &[u8]) -> AppResult<()> {
         validate_hash(content_hash)?;
-        if archive.len() > MAX_OBJECT_BYTES {
-            return Err(AppError::CloudArchiveUnsafe(
-                "上传的 Skill 包超过安全上限".into(),
-            ));
-        }
+        ensure_object_size(archive.len() as u64, "上传的 Skill 包超过安全上限")?;
         let object_url = self.url(&format!("objects/{content_hash}.zip"))?;
         if self.propfind(&object_url, "0").await?.is_some() {
             return Ok(());
@@ -346,6 +332,13 @@ fn validate_hash(content_hash: &str) -> AppResult<()> {
     Ok(())
 }
 
+fn ensure_object_size(object_size: u64, message: &str) -> AppResult<()> {
+    if object_size > MAX_ARCHIVE_BYTES as u64 {
+        return Err(AppError::CloudArchiveUnsafe(message.into()));
+    }
+    Ok(())
+}
+
 fn validate_history_id(history_id: &str) -> AppResult<()> {
     if history_id.is_empty()
         || !history_id
@@ -423,6 +416,16 @@ fn history_timestamp(history_id: &str) -> Option<DateTime<Utc>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transport_object_limit_matches_the_shared_archive_limit() {
+        let legacy_limit = 64 * 1024 * 1024;
+        assert!(ensure_object_size(legacy_limit + 1, "too large").is_ok());
+        assert!(matches!(
+            ensure_object_size(MAX_ARCHIVE_BYTES as u64 + 1, "too large"),
+            Err(AppError::CloudArchiveUnsafe(message)) if message == "too large"
+        ));
+    }
 
     #[test]
     fn confines_workspace_to_skillmanage_child_directory() {

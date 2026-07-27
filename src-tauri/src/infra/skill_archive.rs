@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
 const MAX_UNPACKED_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_FILE_COUNT: usize = 10_000;
 
@@ -51,11 +51,7 @@ pub fn package_skill(skill_dir: &Path) -> AppResult<SkillArchive> {
         writer.write_all(&bytes)?;
     }
     let bytes = writer.finish().map_err(zip_error)?.into_inner();
-    if bytes.len() > MAX_ARCHIVE_BYTES {
-        return Err(AppError::CloudArchiveUnsafe(
-            "压缩后的 Skill 包超过安全上限".into(),
-        ));
-    }
+    ensure_archive_size(bytes.len(), "压缩后的 Skill 包超过安全上限")?;
     Ok(SkillArchive {
         content_hash: format!("{:x}", hasher.finalize()),
         bytes,
@@ -63,11 +59,7 @@ pub fn package_skill(skill_dir: &Path) -> AppResult<SkillArchive> {
 }
 
 pub fn unpack_skill(archive_bytes: &[u8], staging_dir: &Path) -> AppResult<()> {
-    if archive_bytes.len() > MAX_ARCHIVE_BYTES {
-        return Err(AppError::CloudArchiveUnsafe(
-            "下载的 Skill 包超过安全上限".into(),
-        ));
-    }
+    ensure_archive_size(archive_bytes.len(), "下载的 Skill 包超过安全上限")?;
     if staging_dir.exists() {
         return Err(AppError::CloudArchiveUnsafe("解包暂存目录必须为空".into()));
     }
@@ -234,6 +226,13 @@ fn zip_error(error: zip::result::ZipError) -> AppError {
     AppError::CloudArchiveUnsafe(format!("无法读取 Skill 包: {error}"))
 }
 
+fn ensure_archive_size(archive_size: usize, message: &str) -> AppResult<()> {
+    if archive_size > MAX_ARCHIVE_BYTES {
+        return Err(AppError::CloudArchiveUnsafe(message.into()));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,6 +259,15 @@ mod tests {
             fs::read_to_string(staging.join("nested/readme.txt")).unwrap(),
             "payload"
         );
+    }
+
+    #[test]
+    fn allows_a_128_mib_archive_and_rejects_a_larger_one() {
+        assert!(ensure_archive_size(MAX_ARCHIVE_BYTES, "too large").is_ok());
+        assert!(matches!(
+            ensure_archive_size(MAX_ARCHIVE_BYTES + 1, "too large"),
+            Err(AppError::CloudArchiveUnsafe(message)) if message == "too large"
+        ));
     }
 
     #[test]

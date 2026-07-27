@@ -4,14 +4,16 @@ use crate::contracts::{
     CloudSyncOperationSource, CloudSyncPreview, CloudSyncResult, CloudSyncSkillStatus,
     WebDavConfig, WebDavConfigUpdate, WebDavConnectionResult,
 };
-use crate::domain::cloud_sync::{entries_by_key, plan_sync, resolve_conflicts};
+use crate::domain::cloud_sync::{
+    entries_by_key, plan_sync_with_protected_keys, resolve_conflicts, same_entry_versions,
+};
 use crate::error::{AppError, AppResult};
 use crate::infra::cloud_sync_state::{CloudSyncState, CloudSyncStateStore};
 use crate::infra::config::{ConfigStore, validate_webdav_input};
 use crate::infra::db::SqliteRepository;
 use crate::infra::filesystem::WindowsFileSystem;
 use crate::infra::scanner::SkillEngine;
-use crate::infra::skill_archive::{package_skill, unpack_skill};
+use crate::infra::skill_archive::{SkillArchive, package_skill, unpack_skill};
 use crate::ports::webdav::{
     ManifestWriteCondition, RemoteManifest, WebDavTransport, WebDavTransportFactory,
 };
@@ -19,7 +21,7 @@ use chrono::{DateTime, Duration, Utc};
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const PREVIEW_TTL_MINUTES: i64 = 15;
@@ -54,6 +56,7 @@ struct AgentTarget {
 struct LocalSnapshot {
     entries: Vec<CloudSyncEntry>,
     paths: BTreeMap<CloudSyncKey, PathBuf>,
+    protected_keys: BTreeMap<CloudSyncKey, String>,
     online_agents: BTreeSet<String>,
     targets: BTreeMap<String, AgentTarget>,
     directory_names: BTreeMap<String, BTreeSet<String>>,
@@ -120,11 +123,12 @@ impl CloudSyncService {
             self.collect_snapshot(),
         )?;
         let now = utc_now();
-        let plan = plan_sync(
+        let plan = plan_sync_with_protected_keys(
             &state.manifest,
             &snapshot.entries,
             &remote.manifest,
             &snapshot.online_agents,
+            &snapshot.protected_keys,
             &now,
         )?;
         let id = uuid::Uuid::new_v4().to_string();
@@ -406,16 +410,28 @@ fn collect_local_snapshot(
     repo: &SqliteRepository,
     engine: &SkillEngine,
 ) -> AppResult<LocalSnapshot> {
+    collect_local_snapshot_with_archiver(repo, engine, package_skill)
+}
+
+fn collect_local_snapshot_with_archiver<F>(
+    repo: &SqliteRepository,
+    engine: &SkillEngine,
+    archive_skill: F,
+) -> AppResult<LocalSnapshot>
+where
+    F: Fn(&Path) -> AppResult<SkillArchive>,
+{
     let mut snapshot = LocalSnapshot {
         entries: Vec::new(),
         paths: BTreeMap::new(),
+        protected_keys: BTreeMap::new(),
         online_agents: BTreeSet::new(),
         targets: BTreeMap::new(),
         directory_names: BTreeMap::new(),
         warnings: Vec::new(),
     };
     for agent in repo.list_agents()? {
-        collect_agent_snapshot(repo, engine, &agent, &mut snapshot)?;
+        collect_agent_snapshot(repo, engine, &agent, &mut snapshot, &archive_skill)?;
     }
     snapshot.entries.sort_by_key(CloudSyncEntry::key);
     Ok(snapshot)
@@ -426,6 +442,7 @@ fn collect_agent_snapshot(
     engine: &SkillEngine,
     agent: &Agent,
     snapshot: &mut LocalSnapshot,
+    archive_skill: &dyn Fn(&Path) -> AppResult<SkillArchive>,
 ) -> AppResult<()> {
     let root = PathBuf::from(&agent.skills_path);
     if !root.is_dir() {
@@ -453,6 +470,7 @@ fn collect_agent_snapshot(
     let now = utc_now();
     let mut agent_entries = Vec::new();
     let mut agent_paths = BTreeMap::new();
+    let mut agent_protected_keys = BTreeMap::new();
     let mut names = BTreeSet::new();
     let skills = match repo.list_skills("all", Some(agent.id)) {
         Ok(skills) => skills,
@@ -496,14 +514,15 @@ fn collect_agent_snapshot(
             ));
             return Ok(());
         }
-        let archive = match package_skill(&path) {
+        let key = CloudSyncKey {
+            agent_name: agent.name.clone(),
+            directory_name: directory_name.to_owned(),
+        };
+        let archive = match archive_skill(&path) {
             Ok(archive) => archive,
-            Err(_) => {
-                snapshot.warnings.push(format!(
-                    "{} 的 Skill 无法安全打包，已跳过该 Agent",
-                    agent.name
-                ));
-                return Ok(());
+            Err(error) => {
+                agent_protected_keys.insert(key, package_skip_reason(&error).into());
+                continue;
             }
         };
         let entry = CloudSyncEntry::present(
@@ -523,7 +542,17 @@ fn collect_agent_snapshot(
     snapshot.directory_names.insert(agent.name.clone(), names);
     snapshot.entries.extend(agent_entries);
     snapshot.paths.extend(agent_paths);
+    snapshot.protected_keys.extend(agent_protected_keys);
     Ok(())
+}
+
+fn package_skip_reason(error: &AppError) -> &'static str {
+    match error {
+        AppError::CloudArchiveUnsafe(_) => {
+            "此 Skill 未能通过安全归档检查；本次不会写入、删除或覆盖该项"
+        }
+        _ => "此 Skill 无法安全读取；本次不会写入、删除或覆盖该项",
+    }
 }
 
 fn desired_manifest(
@@ -569,7 +598,8 @@ fn same_remote(left: &RemoteManifest, right: &RemoteManifest) -> bool {
 }
 
 fn same_snapshot(left: &LocalSnapshot, right: &LocalSnapshot) -> bool {
-    entries_by_key(&left.entries) == entries_by_key(&right.entries)
+    same_entry_versions(&left.entries, &right.entries)
+        && left.protected_keys == right.protected_keys
         && left.online_agents == right.online_agents
         && left.targets == right.targets
 }
@@ -650,7 +680,6 @@ mod tests {
     use chrono::{DateTime, Utc};
     use std::collections::BTreeMap;
     use std::fs;
-    use std::path::Path;
     use std::sync::Arc;
 
     #[derive(Default)]
@@ -840,6 +869,184 @@ mod tests {
         .unwrap();
     }
 
+    #[test]
+    fn keeps_other_agent_skills_syncable_when_one_cannot_be_archived() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = SqliteRepository::new(temp.path().join("skillmanage.db"));
+        repo.initialize().unwrap();
+        let root = temp.path().join("skills");
+        fs::create_dir_all(&root).unwrap();
+        repo.create_agent("Codex", &root).unwrap();
+        write_skill(&root, "safe", "safe content");
+        write_skill(&root, "blocked", "blocked content");
+        let engine = SkillEngine::new(repo.clone());
+
+        let snapshot = collect_local_snapshot_with_archiver(&repo, &engine, |path| {
+            if path.file_name().and_then(|name| name.to_str()) == Some("blocked") {
+                return Err(AppError::CloudArchiveUnsafe(format!(
+                    "private fixture path: {}",
+                    path.display()
+                )));
+            }
+            package_skill(path)
+        })
+        .unwrap();
+
+        let blocked_key = CloudSyncKey {
+            agent_name: "Codex".into(),
+            directory_name: "blocked".into(),
+        };
+        assert_eq!(snapshot.entries.len(), 1);
+        assert_eq!(snapshot.entries[0].directory_name, "safe");
+        assert!(snapshot.online_agents.contains("Codex"));
+        assert!(snapshot.directory_names["Codex"].contains("blocked"));
+        let reason = snapshot.protected_keys.get(&blocked_key).unwrap();
+        assert!(!reason.contains("private fixture path"));
+        assert!(!reason.contains(&root.display().to_string()));
+
+        let plan = plan_sync_with_protected_keys(
+            &CloudSyncManifest::empty("2026-07-22T10:00:00Z"),
+            &snapshot.entries,
+            &CloudSyncManifest::empty("2026-07-22T10:00:00Z"),
+            &snapshot.online_agents,
+            &snapshot.protected_keys,
+            "2026-07-22T11:00:00Z",
+        )
+        .unwrap();
+        assert!(plan.conflicts.is_empty());
+        assert!(plan.operations.iter().any(|operation| {
+            operation.key.directory_name == "safe"
+                && operation.kind == CloudSyncOperationKind::Upload
+        }));
+        assert!(plan.operations.iter().any(|operation| {
+            operation.key == blocked_key
+                && operation.kind == CloudSyncOperationKind::Skip
+                && operation.source == CloudSyncOperationSource::None
+        }));
+    }
+
+    #[test]
+    fn discards_protected_skills_when_later_validation_skips_the_agent() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = SqliteRepository::new(temp.path().join("skillmanage.db"));
+        repo.initialize().unwrap();
+        let root = temp.path().join("skills");
+        let disabled = WindowsFileSystem::disabled_root(&root).unwrap();
+        let active = root.join("duplicate");
+        let inactive = disabled.join("duplicate");
+        fs::create_dir_all(&active).unwrap();
+        fs::create_dir_all(&inactive).unwrap();
+        fs::write(
+            active.join("SKILL.md"),
+            "---\nname: a-blocked\n---\nblocked content",
+        )
+        .unwrap();
+        fs::write(
+            inactive.join("SKILL.md"),
+            "---\nname: z-duplicate\n---\ninactive content",
+        )
+        .unwrap();
+        repo.create_agent("Codex", &root).unwrap();
+        let engine = SkillEngine::new(repo.clone());
+
+        let snapshot = collect_local_snapshot_with_archiver(&repo, &engine, |path| {
+            if path == active {
+                return Err(AppError::CloudArchiveUnsafe("blocked fixture".into()));
+            }
+            package_skill(path)
+        })
+        .unwrap();
+
+        assert!(snapshot.entries.is_empty());
+        assert!(snapshot.paths.is_empty());
+        assert!(snapshot.protected_keys.is_empty());
+        assert!(!snapshot.online_agents.contains("Codex"));
+        assert!(!snapshot.targets.contains_key("Codex"));
+        assert!(!snapshot.directory_names.contains_key("Codex"));
+        assert!(
+            snapshot
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("重名 active/inactive"))
+        );
+    }
+
+    #[test]
+    fn protected_skill_change_invalidates_a_pending_snapshot() {
+        let key = CloudSyncKey {
+            agent_name: "Codex".into(),
+            directory_name: "blocked".into(),
+        };
+        let snapshot = LocalSnapshot {
+            entries: Vec::new(),
+            paths: BTreeMap::new(),
+            protected_keys: BTreeMap::from([(
+                key.clone(),
+                "此 Skill 未能通过安全归档检查；本次不会写入、删除或覆盖该项".into(),
+            )]),
+            online_agents: BTreeSet::new(),
+            targets: BTreeMap::new(),
+            directory_names: BTreeMap::new(),
+            warnings: Vec::new(),
+        };
+        let mut changed = snapshot.clone();
+        changed.protected_keys.insert(
+            key,
+            "此 Skill 无法安全读取；本次不会写入、删除或覆盖该项".into(),
+        );
+
+        assert!(!same_snapshot(&snapshot, &changed));
+    }
+
+    #[test]
+    fn recollecting_an_unchanged_skill_at_a_new_time_keeps_snapshot_fresh() {
+        let snapshot = LocalSnapshot {
+            entries: vec![CloudSyncEntry::present(
+                "Codex",
+                "demo",
+                &"a".repeat(64),
+                CloudSyncSkillStatus::Active,
+                "2026-07-23T10:00:00Z",
+            )],
+            paths: BTreeMap::new(),
+            protected_keys: BTreeMap::new(),
+            online_agents: BTreeSet::from(["Codex".into()]),
+            targets: BTreeMap::new(),
+            directory_names: BTreeMap::new(),
+            warnings: Vec::new(),
+        };
+        let mut recollected = snapshot.clone();
+        recollected.entries[0].changed_at = "2026-07-23T10:00:01Z".into();
+
+        assert!(same_snapshot(&snapshot, &recollected));
+    }
+
+    #[test]
+    fn content_or_status_change_invalidates_a_pending_snapshot() {
+        let snapshot = LocalSnapshot {
+            entries: vec![CloudSyncEntry::present(
+                "Codex",
+                "demo",
+                &"a".repeat(64),
+                CloudSyncSkillStatus::Active,
+                "2026-07-23T10:00:00Z",
+            )],
+            paths: BTreeMap::new(),
+            protected_keys: BTreeMap::new(),
+            online_agents: BTreeSet::from(["Codex".into()]),
+            targets: BTreeMap::new(),
+            directory_names: BTreeMap::new(),
+            warnings: Vec::new(),
+        };
+        let mut changed_hash = snapshot.clone();
+        changed_hash.entries[0].content_hash = Some("b".repeat(64));
+        let mut changed_status = snapshot.clone();
+        changed_status.entries[0].status = Some(CloudSyncSkillStatus::Inactive);
+
+        assert!(!same_snapshot(&snapshot, &changed_hash));
+        assert!(!same_snapshot(&snapshot, &changed_status));
+    }
+
     #[tokio::test]
     async fn previews_then_uploads_local_skill_without_real_webdav() {
         let temp = tempfile::tempdir().unwrap();
@@ -851,6 +1058,15 @@ mod tests {
         assert_eq!(preview.operations.len(), 1);
         assert_eq!(preview.operations[0].kind, CloudSyncOperationKind::Upload);
         assert_eq!(*transport.ensure_workspace_calls.lock(), 0);
+        context
+            .service
+            .previews
+            .lock()
+            .get_mut(&preview.id)
+            .unwrap()
+            .snapshot
+            .entries[0]
+            .changed_at = "2026-07-23T10:00:00Z".into();
         let apply_started_at = Utc::now();
         let result = context.service.apply(preview.id, Vec::new()).await.unwrap();
         let apply_finished_at = Utc::now();

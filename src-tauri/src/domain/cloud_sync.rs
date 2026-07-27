@@ -41,16 +41,29 @@ pub fn entries_by_key(entries: &[CloudSyncEntry]) -> BTreeMap<CloudSyncKey, Clou
         .collect()
 }
 
-pub fn materialize_local_entries(
+pub fn same_entry_versions(left: &[CloudSyncEntry], right: &[CloudSyncEntry]) -> bool {
+    let left_entries = entries_by_key(left);
+    let right_entries = entries_by_key(right);
+    left_entries.len() == right_entries.len()
+        && left_entries
+            .iter()
+            .all(|(key, entry)| versions_equal(Some(entry), right_entries.get(key)))
+}
+
+fn materialize_local_entries(
     baseline: &CloudSyncManifest,
     current_present: &[CloudSyncEntry],
     online_agents: &BTreeSet<String>,
+    protected_keys: &BTreeMap<CloudSyncKey, String>,
     now: &str,
 ) -> BTreeMap<CloudSyncKey, CloudSyncEntry> {
     let mut result = entries_by_key(current_present);
     for baseline_entry in &baseline.entries {
         let key = baseline_entry.key();
-        if !online_agents.contains(&key.agent_name) || result.contains_key(&key) {
+        if !online_agents.contains(&key.agent_name)
+            || result.contains_key(&key)
+            || protected_keys.contains_key(&key)
+        {
             continue;
         }
         match baseline_entry.state {
@@ -72,11 +85,12 @@ pub fn materialize_local_entries(
     result
 }
 
-pub fn plan_sync(
+pub fn plan_sync_with_protected_keys(
     baseline: &CloudSyncManifest,
     current_present: &[CloudSyncEntry],
     remote: &CloudSyncManifest,
     online_agents: &BTreeSet<String>,
+    protected_keys: &BTreeMap<CloudSyncKey, String>,
     now: &str,
 ) -> AppResult<CloudSyncPlan> {
     validate_manifest(baseline)?;
@@ -91,12 +105,19 @@ pub fn plan_sync(
     }
 
     let baseline_entries = entries_by_key(&baseline.entries);
-    let local_entries = materialize_local_entries(baseline, current_present, online_agents, now);
+    let local_entries = materialize_local_entries(
+        baseline,
+        current_present,
+        online_agents,
+        protected_keys,
+        now,
+    );
     let remote_entries = entries_by_key(&remote.entries);
     let keys = baseline_entries
         .keys()
         .chain(local_entries.keys())
         .chain(remote_entries.keys())
+        .chain(protected_keys.keys())
         .cloned()
         .collect::<BTreeSet<_>>();
 
@@ -106,6 +127,10 @@ pub fn plan_sync(
         let baseline_entry = baseline_entries.get(&key).cloned();
         let local = local_entries.get(&key).cloned();
         let cloud = remote_entries.get(&key).cloned();
+        if let Some(reason) = protected_keys.get(&key) {
+            operations.push(CloudSyncOperation::skip(key, local, cloud, reason));
+            continue;
+        }
         if !online_agents.contains(&key.agent_name) {
             operations.push(CloudSyncOperation::skip(
                 key,
@@ -154,6 +179,24 @@ pub fn plan_sync(
         operations,
         conflicts,
     })
+}
+
+#[cfg(test)]
+fn plan_sync(
+    baseline: &CloudSyncManifest,
+    current_present: &[CloudSyncEntry],
+    remote: &CloudSyncManifest,
+    online_agents: &BTreeSet<String>,
+    now: &str,
+) -> AppResult<CloudSyncPlan> {
+    plan_sync_with_protected_keys(
+        baseline,
+        current_present,
+        remote,
+        online_agents,
+        &BTreeMap::new(),
+        now,
+    )
 }
 
 pub fn resolve_conflicts(
@@ -424,6 +467,16 @@ mod tests {
     }
 
     #[test]
+    fn entry_version_comparison_ignores_collection_timestamps() {
+        let original = CloudSyncEntry::tombstone("Codex", "demo", "2026-07-23T10:00:00Z");
+        let mut recollected = original.clone();
+        recollected.changed_at = "2026-07-23T10:00:01Z".into();
+        recollected.deleted_at = Some("2026-07-23T10:00:01Z".into());
+
+        assert!(same_entry_versions(&[original], &[recollected]));
+    }
+
+    #[test]
     fn empty_local_downloads_cloud_skill() {
         let remote = CloudSyncManifest {
             entries: vec![present(
@@ -508,6 +561,52 @@ mod tests {
         assert_eq!(
             plan.operations[0].local.as_ref().unwrap().state,
             CloudSyncEntryState::Deleted
+        );
+    }
+
+    #[test]
+    fn protected_skill_is_skipped_without_creating_a_tombstone() {
+        let protected_entry = present(
+            "Codex",
+            "too-large",
+            &"e".repeat(64),
+            CloudSyncSkillStatus::Active,
+        );
+        let baseline = CloudSyncManifest {
+            entries: vec![protected_entry.clone()],
+            ..empty()
+        };
+        let remote = CloudSyncManifest {
+            entries: vec![protected_entry.clone()],
+            ..empty()
+        };
+        let key = protected_entry.key();
+        let protected_keys = BTreeMap::from([(
+            key.clone(),
+            "此 Skill 未能通过安全归档检查；本次不会写入、删除或覆盖该项".into(),
+        )]);
+
+        let plan = plan_sync_with_protected_keys(
+            &baseline,
+            &[],
+            &remote,
+            &BTreeSet::from(["Codex".into()]),
+            &protected_keys,
+            "2026-07-22T11:00:00Z",
+        )
+        .unwrap();
+
+        assert!(plan.conflicts.is_empty());
+        assert_eq!(plan.operations.len(), 1);
+        let operation = &plan.operations[0];
+        assert_eq!(operation.key, key);
+        assert_eq!(operation.kind, CloudSyncOperationKind::Skip);
+        assert_eq!(operation.source, CloudSyncOperationSource::None);
+        assert!(operation.local.is_none());
+        assert_eq!(operation.remote.as_ref(), Some(&protected_entry));
+        assert_eq!(
+            operation.reason.as_deref(),
+            Some("此 Skill 未能通过安全归档检查；本次不会写入、删除或覆盖该项")
         );
     }
 
