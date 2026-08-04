@@ -1,5 +1,6 @@
-import { FolderOpen, X } from 'lucide-react'
-import type { Agent } from '../api'
+import { useEffect, useState } from 'react'
+import { FileText, FolderOpen, X } from 'lucide-react'
+import type { Agent, SkillDocument, SkillDocumentName } from '../api'
 import { agentIcon, parseFunctionTags, type SkillGroup } from '../skill-groups'
 import { ModalDialog } from './ModalDialog'
 
@@ -10,6 +11,7 @@ type Props = {
   busy: boolean
   onClose: () => void
   onOpenPath: (path: string) => void
+  onReadDocument: (skillId: number, filename: SkillDocumentName) => Promise<SkillDocument>
 }
 
 function formatTime(value: string | null, fallback = '未记录') {
@@ -18,13 +20,42 @@ function formatTime(value: string | null, fallback = '未记录') {
   return Number.isNaN(timestamp) ? value : new Date(timestamp).toLocaleString()
 }
 
-export function SkillDetailDialog({ open, group, agents, busy, onClose, onOpenPath }: Props) {
+export function SkillDetailDialog({ open, group, agents, busy, onClose, onOpenPath, onReadDocument }: Props) {
+  const [document, setDocument] = useState<SkillDocument | null>(null)
+  const [documentSkillId, setDocumentSkillId] = useState<number | null>(null)
+  const [documentAgentName, setDocumentAgentName] = useState<string | null>(null)
+  const [documentLoading, setDocumentLoading] = useState(false)
+  const [documentError, setDocumentError] = useState('')
+
+  useEffect(() => {
+    setDocument(null)
+    setDocumentSkillId(null)
+    setDocumentAgentName(null)
+    setDocumentLoading(false)
+    setDocumentError('')
+  }, [group?.key, open])
+
   if (!group) return null
 
   const summaryZh = group.items.find((item) => item.function_summary_zh?.trim())?.function_summary_zh?.trim() ?? ''
   const summaryEn = group.items.find((item) => item.function_summary_en?.trim())?.function_summary_en?.trim() ?? ''
   const description = group.items.find((item) => item.description.trim())?.description.trim() ?? ''
   const tags = Array.from(new Set(group.items.flatMap((item) => parseFunctionTags(item.function_tags))))
+
+  async function handleReadDocument(skillId: number, filename: SkillDocumentName, agentName: string) {
+    setDocumentSkillId(skillId)
+    setDocumentAgentName(agentName)
+    setDocumentLoading(true)
+    setDocumentError('')
+    try {
+      setDocument(await onReadDocument(skillId, filename))
+    } catch (error) {
+      setDocument(null)
+      setDocumentError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setDocumentLoading(false)
+    }
+  }
 
   return (
     <ModalDialog
@@ -113,6 +144,14 @@ export function SkillDetailDialog({ open, group, agents, busy, onClose, onOpenPa
                               打开目录
                             </button>
                           </div>
+                          <div className="detail-document-actions">
+                            <button onClick={() => handleReadDocument(item.id, 'SKILL.md', agent.name)} disabled={busy || documentLoading} className={document?.filename === 'SKILL.md' && documentSkillId === item.id ? 'selected' : ''}>
+                              <FileText aria-hidden="true" />SKILL.md
+                            </button>
+                            <button onClick={() => handleReadDocument(item.id, 'README.md', agent.name)} disabled={busy || documentLoading} className={document?.filename === 'README.md' && documentSkillId === item.id ? 'selected' : ''}>
+                              <FileText aria-hidden="true" />README.md
+                            </button>
+                          </div>
                           <dl className="detail-times">
                             <div><dt>更新时间</dt><dd>{formatTime(item.updated_at)}</dd></div>
                             <div><dt>扫描时间</dt><dd>{formatTime(item.last_scanned_at)}</dd></div>
@@ -126,6 +165,22 @@ export function SkillDetailDialog({ open, group, agents, busy, onClose, onOpenPa
                   )
                 })}
               </div>
+            </section>
+
+            <section className="detail-section document-preview-section" aria-labelledby="skill-document-title">
+              <div className="detail-section-heading">
+                <h3 id="skill-document-title">来源预览</h3>
+                {document && <span>{document.size_bytes.toLocaleString()} bytes</span>}
+              </div>
+              {documentLoading && <p className="detail-empty">正在读取文档…</p>}
+              {documentError && <p className="inline-error">{documentError}</p>}
+              {!documentLoading && !documentError && !document && <p className="detail-empty">从上方 Agent 行选择 SKILL.md 或 README.md。</p>}
+              {document && (
+                <div className="document-preview">
+                  <div className="document-preview-meta"><FileText aria-hidden="true" /><span>{documentAgentName ?? '来源'}</span><code>{document.filename}</code></div>
+                  <pre>{document.content}</pre>
+                </div>
+              )}
             </section>
           </div>
 

@@ -43,6 +43,11 @@ export function SkillCard({ group, agents, checked, disabled, llmConfigured, onO
         <span className={`category-badge tone-${categoryTone(group.category)}`}>{group.category}</span>
       </div>
       <h3>{group.name}</h3>
+      <div className="skill-card-tags" aria-label={group.tags.length > 0 ? `标签：${group.tags.join('、')}` : '暂无标签'}>
+        {group.tags.slice(0, 3).map((tag) => <span key={tag}>{tag}</span>)}
+        {group.tags.length > 3 && <span className="tag-overflow">+{group.tags.length - 3}</span>}
+        {group.tags.length === 0 && <span className="tag-empty">Untagged</span>}
+      </div>
       <div className="agent-icon-row">
         {agents.map((agent) => {
           const item = group.items.find((entry) => entry.agent_id === agent.id)

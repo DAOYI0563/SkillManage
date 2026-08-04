@@ -1,4 +1,4 @@
-use crate::contracts::{Agent, PathAvailability, Skill};
+use crate::contracts::{Agent, PathAvailability, Preset, Skill};
 use crate::error::{AppError, AppResult};
 use crate::infra::filesystem::WindowsFileSystem;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -32,7 +32,20 @@ CREATE TABLE IF NOT EXISTS skills (
   FOREIGN KEY(agent_id) REFERENCES agents(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_skills_agent_status ON skills(agent_id, status);
-PRAGMA user_version = 1;
+CREATE TABLE IF NOT EXISTS presets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS preset_skills (
+  preset_id INTEGER NOT NULL,
+  skill_key TEXT NOT NULL,
+  PRIMARY KEY (preset_id, skill_key),
+  FOREIGN KEY(preset_id) REFERENCES presets(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_preset_skills_preset ON preset_skills(preset_id);
+PRAGMA user_version = 2;
 "#;
 
 #[derive(Clone)]
@@ -52,7 +65,7 @@ impl SqliteRepository {
         let conn = self.connect()?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         drop(conn);
-        if existed && version < 1 {
+        if existed && version < 2 {
             let backup = self.path.with_extension(format!(
                 "db.backup-{}",
                 chrono::Utc::now().format("%Y%m%d%H%M%S")
@@ -222,6 +235,135 @@ impl SqliteRepository {
         self.connect()?.execute("UPDATE skills SET function_summary_zh=?1,function_summary_en=?2,function_category=?3,function_tags=?4,analyzed_at=?5 WHERE id=?6", params![zh,en,category,tags,at,id])?;
         self.get_skill(id)
     }
+
+    pub fn list_presets(&self) -> AppResult<Vec<Preset>> {
+        let conn = self.connect()?;
+        let rows: Vec<(i64, String, String, String)> = {
+            let mut stmt = conn.prepare(
+                "SELECT id,name,created_at,updated_at FROM presets ORDER BY name COLLATE NOCASE",
+            )?;
+            stmt.query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?
+            .collect::<Result<_, _>>()?
+        };
+        let mut result = Vec::with_capacity(rows.len());
+        for (id, name, created_at, updated_at) in rows {
+            let mut stmt = conn.prepare(
+                "SELECT skill_key FROM preset_skills WHERE preset_id=?1 ORDER BY skill_key COLLATE NOCASE",
+            )?;
+            let skill_keys = stmt
+                .query_map([id], |row| row.get(0))?
+                .collect::<Result<Vec<String>, _>>()?;
+            result.push(Preset {
+                id,
+                name,
+                skill_keys,
+                created_at,
+                updated_at,
+            });
+        }
+        Ok(result)
+    }
+
+    pub fn get_preset(&self, id: i64) -> AppResult<Preset> {
+        self.list_presets()?
+            .into_iter()
+            .find(|preset| preset.id == id)
+            .ok_or_else(|| AppError::NotFound("预设不存在".into()))
+    }
+
+    pub fn create_preset(&self, name: &str, skill_keys: &[String]) -> AppResult<Preset> {
+        let name = normalize_preset_name(name)?;
+        let skill_keys = normalize_skill_keys(skill_keys)?;
+        let mut conn = self.connect()?;
+        let transaction = conn.transaction()?;
+        transaction
+            .execute(
+                "INSERT INTO presets(name,created_at,updated_at) VALUES (?1,?2,?2)",
+                params![name, utc_now()],
+            )
+            .map_err(|error| AppError::Conflict(format!("预设名称已存在: {error}")))?;
+        let id = transaction.last_insert_rowid();
+        insert_preset_skills(&transaction, id, &skill_keys)?;
+        transaction.commit()?;
+        self.get_preset(id)
+    }
+
+    pub fn update_preset(&self, id: i64, name: &str, skill_keys: &[String]) -> AppResult<Preset> {
+        let name = normalize_preset_name(name)?;
+        let skill_keys = normalize_skill_keys(skill_keys)?;
+        let mut conn = self.connect()?;
+        let transaction = conn.transaction()?;
+        let changed = transaction
+            .execute(
+                "UPDATE presets SET name=?1,updated_at=?2 WHERE id=?3",
+                params![name, utc_now(), id],
+            )
+            .map_err(|error| AppError::Conflict(format!("预设名称已存在: {error}")))?;
+        if changed == 0 {
+            return Err(AppError::NotFound("预设不存在".into()));
+        }
+        transaction.execute("DELETE FROM preset_skills WHERE preset_id=?1", [id])?;
+        insert_preset_skills(&transaction, id, &skill_keys)?;
+        transaction.commit()?;
+        self.get_preset(id)
+    }
+
+    pub fn delete_preset(&self, id: i64) -> AppResult<()> {
+        let mut conn = self.connect()?;
+        let transaction = conn.transaction()?;
+        transaction.execute("DELETE FROM preset_skills WHERE preset_id=?1", [id])?;
+        if transaction.execute("DELETE FROM presets WHERE id=?1", [id])? == 0 {
+            return Err(AppError::NotFound("预设不存在".into()));
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+}
+
+fn normalize_preset_name(value: &str) -> AppResult<String> {
+    let name = value.trim();
+    if name.is_empty() {
+        return Err(AppError::InvalidInput("预设名称不能为空".into()));
+    }
+    Ok(name.to_owned())
+}
+
+fn normalize_skill_keys(values: &[String]) -> AppResult<Vec<String>> {
+    let mut keys = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for value in values {
+        let key = value.trim().to_lowercase();
+        if key.is_empty() {
+            return Err(AppError::InvalidInput("预设不能包含空 Skill 名称".into()));
+        }
+        if seen.insert(key.clone()) {
+            keys.push(key);
+        }
+    }
+    if keys.is_empty() {
+        return Err(AppError::InvalidInput("预设至少需要一个 Skill".into()));
+    }
+    Ok(keys)
+}
+
+fn insert_preset_skills(
+    transaction: &rusqlite::Transaction<'_>,
+    preset_id: i64,
+    skill_keys: &[String],
+) -> AppResult<()> {
+    for key in skill_keys {
+        transaction.execute(
+            "INSERT INTO preset_skills(preset_id,skill_key) VALUES (?1,?2)",
+            params![preset_id, key],
+        )?;
+    }
+    Ok(())
+}
+
+fn utc_now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 fn ensure_skill_columns(conn: &Connection) -> AppResult<()> {
@@ -361,5 +503,31 @@ mod tests {
         let skills = repo.list_skills("all", Some(agent.id)).unwrap();
         assert_eq!(skills.len(), 1);
         assert_eq!(skills[0].name, "new-demo");
+    }
+
+    #[test]
+    fn preset_crud_normalizes_members_and_keeps_membership_in_sqlite() {
+        let temp = tempdir().unwrap();
+        let repo = SqliteRepository::new(temp.path().join("skillmanage.db"));
+        repo.initialize().unwrap();
+
+        let created = repo
+            .create_preset(
+                "  Daily work  ",
+                &["Review".into(), "review".into(), "Ship".into()],
+            )
+            .unwrap();
+        assert_eq!(created.name, "Daily work");
+        assert_eq!(created.skill_keys, vec!["review", "ship"]);
+
+        let updated = repo
+            .update_preset(created.id, "Release", &["Ship".into()])
+            .unwrap();
+        assert_eq!(updated.name, "Release");
+        assert_eq!(updated.skill_keys, vec!["ship"]);
+        assert_eq!(repo.list_presets().unwrap(), vec![updated]);
+
+        repo.delete_preset(created.id).unwrap();
+        assert!(repo.list_presets().unwrap().is_empty());
     }
 }

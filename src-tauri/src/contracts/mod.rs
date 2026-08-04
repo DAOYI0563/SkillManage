@@ -36,6 +36,110 @@ pub struct Skill {
     pub analyzed_at: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SkillDocument {
+    pub filename: String,
+    pub content: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum SkillDocumentName {
+    #[serde(rename = "SKILL.md")]
+    SkillMd,
+    #[serde(rename = "README.md")]
+    ReadmeMd,
+}
+
+impl SkillDocumentName {
+    pub fn filename(self) -> &'static str {
+        match self {
+            Self::SkillMd => "SKILL.md",
+            Self::ReadmeMd => "README.md",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Preset {
+    pub id: i64,
+    pub name: String,
+    pub skill_keys: Vec<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PresetPayload {
+    pub name: String,
+    pub skill_keys: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PresetApplyMode {
+    Activate,
+    Deactivate,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PresetApplyRequest {
+    pub preset_id: i64,
+    pub target_agent_ids: Vec<i64>,
+    pub mode: PresetApplyMode,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PresetActionKind {
+    Copy,
+    Enable,
+    Disable,
+    Skip,
+    Unavailable,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PresetAction {
+    pub agent_id: i64,
+    pub agent_name: String,
+    pub skill_key: String,
+    pub action: PresetActionKind,
+    pub skill_id: Option<i64>,
+    pub source_skill_id: Option<i64>,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PresetApplyPreview {
+    pub preset_id: i64,
+    pub mode: PresetApplyMode,
+    pub target_count: usize,
+    pub member_count: usize,
+    pub to_enable: usize,
+    pub to_disable: usize,
+    pub to_copy: usize,
+    pub skipped: usize,
+    pub unavailable: usize,
+    pub actions: Vec<PresetAction>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PresetApplyResult {
+    pub preset_id: i64,
+    pub mode: PresetApplyMode,
+    pub added: usize,
+    pub enabled: usize,
+    pub disabled: usize,
+    pub skipped: usize,
+    pub unavailable: usize,
+    pub failed: usize,
+    pub actions: Vec<PresetAction>,
+    pub warnings: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SyncResult {
     pub agent_id: i64,

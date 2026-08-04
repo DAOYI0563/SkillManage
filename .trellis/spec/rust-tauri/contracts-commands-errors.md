@@ -6,6 +6,9 @@
 
 - `Agent` / `PathAvailability`
 - `Skill`
+- `SkillDocument` / `SkillDocumentName`
+- `Preset` / `PresetPayload` / `PresetApplyRequest`
+- `PresetApplyPreview` / `PresetApplyResult` / `PresetAction`
 - `SyncResult` / `DeleteResult`
 - `LlmConfig` / `LlmConfigUpdate`
 - `AnalyzeResult` / `AnalyzeJob`
@@ -39,6 +42,7 @@
 | `Conflict` | `conflict` |
 | `Offline` | `offline` |
 | `Io` | `io_error` |
+| `DocumentTooLarge` | `document_too_large` |
 | `Database` | `database_error` |
 | `Json` | `json_error` |
 | `Llm` | `llm_error` |
@@ -108,6 +112,14 @@ Command 不允许：
 4. 至少一个前端调用者或明确保留的兼容入口。
 
 修改时使用 `rg` 搜索 command 名，核对没有注册缺失、孤儿 wrapper 或旧参数。
+
+### Skill 文档与预设命令
+
+- `get_skill_document(skill_id, filename)` 只接受 `SKILL.md`/`README.md` 的枚举值。Rust 根据数据库中的 Skill 路径和 Agent root 推导文件位置；前端不得提交任意路径。
+- `SkillDocument` 只返回 `filename`、`content`、`size_bytes`。读取上限为 256 KiB，超限返回稳定 `document_too_large`，不在 contract 中伪装成截断成功。
+- `list_presets`、`create_preset`、`update_preset`、`delete_preset` 只读写 `presets`/`preset_skills`，不执行文件系统操作。名称和成员 key 在 repository 边界规范化，空值返回 `invalid_input`，重名返回 `conflict`。
+- `preview_preset_apply` 与 `apply_preset` 都接收 `PresetApplyRequest`，目标 Agent 必须由调用者显式传入且非空。执行服务重新读取当前索引，不把前端预览 DTO 当作执行授权；每项失败留在 `actions` 中并继续处理其他项。
+- 激活预设只 copy/enable 预设成员，停用只 disable 预设成员；不删除预设之外的 Skill。离线 Agent 返回 warning/unavailable 并保留索引。
 
 ## 参数命名
 

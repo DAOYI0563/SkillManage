@@ -43,6 +43,12 @@ UI 不跨过 command 直接理解 SQL schema、物理目录移动、Credential M
 | `api.setSkillStatus()` | `set_skill_status` | `Skill` |
 | `api.enableSkillForAgent()` | `enable_skill_for_agent` | `Skill` |
 | `api.deleteSkill()` | `delete_skill` | `DeleteResult` |
+| `api.getSkillDocument()` | `get_skill_document` | `SkillDocument` |
+| `api.listPresets()` | `list_presets` | `Vec<Preset>` |
+| `api.createPreset()` / `api.updatePreset()` | `create_preset` / `update_preset` | `Preset` |
+| `api.deletePreset()` | `delete_preset` | `()` |
+| `api.previewPresetApply()` | `preview_preset_apply` | `PresetApplyPreview` |
+| `api.applyPreset()` | `apply_preset` | `PresetApplyResult` |
 | `api.openPath()` | `open_path` | `()` |
 
 Rust command 还必须出现在 `src-tauri/src/lib.rs::generate_handler![]`。表中任一行变化时核对四处：command 函数、handler 注册、`api.ts` wrapper、调用者。
@@ -55,6 +61,83 @@ Rust command 还必须出现在 `src-tauri/src/lib.rs::generate_handler![]`。�
 - 预览过期、远端 ETag 变化或本机同步版本变化（key、state、content hash、status、target、online/protected 状态）返回 cloud_preview_stale；单次重采集的 `changed_at`/`deleted_at` 差异不属于版本变化。调用者按稳定错误 code 提示重新预览，不能重试旧 id 或按中文错误文本分支。
 - CloudSyncResult 的 partial_failure 和 warnings 是正常的部分成功事实来源；成功或部分成功后重新读取 Agents 与 Skills，不在 UI 手工猜测文件系统结果。
 
+## Scenario：来源文档预览与命名预设
+
+### 1. Scope / Trigger
+
+当 UI 需要查看已登记 Skill 的来源文档，或按命名成员清单跨 Agent 增量启用/停用 Skill 时使用。两条路径都必须复用已登记索引和既有文件系统边界，不能把任意本地路径或前端预览结果当作授权。
+
+### 2. Signatures
+
+```rust
+get_skill_document(skill_id: i64, filename: SkillDocumentName)
+  -> AppResult<SkillDocument>
+
+preview_preset_apply(request: PresetApplyRequest)
+  -> AppResult<PresetApplyPreview>
+
+apply_preset(request: PresetApplyRequest)
+  -> AppResult<PresetApplyResult>
+```
+
+```ts
+getSkillDocument(id: number, filename: SkillDocumentName): Promise<SkillDocument>
+previewPresetApply(request: PresetApplyRequest): Promise<PresetApplyPreview>
+applyPreset(request: PresetApplyRequest): Promise<PresetApplyResult>
+```
+
+### 3. Contracts
+
+- `SkillDocumentName` 仅允许 `SKILL.md` 或 `README.md`；`SkillDocument` 返回 `filename`、UTF-8 `content` 和 `size_bytes`。超过 256 KiB 返回 `document_too_large`，不是静默截断。
+- `PresetPayload` 是 `name` 与 `skill_keys`；名称和成员 key 会 trim、转小写并去重，至少各包含一个非空值。
+- `PresetApplyRequest` 是 `preset_id`、显式 `target_agent_ids` 和 `mode`（`activate`/`deactivate`）。目标为空直接拒绝。
+- 预览/执行逐项返回 `copy`、`enable`、`disable`、`skip`、`unavailable` 或 `failed`，并携带 `agent_id`、`skill_key`、可选 Skill ID 和 reason；执行后的 `warnings` 不能被 UI 丢弃。
+- 预设只修改成员清单，CRUD 不触碰磁盘；应用激活只新增/启用预设成员，停用只停用预设成员，不删除预设之外的目录。
+
+### 4. Validation & Error Matrix
+
+| 条件 | 负责层 | 结果 |
+|---|---|---|
+| 文档文件名不是两个允许值 | serde/command boundary | 拒绝请求，不解析前端路径 |
+| Skill 不存在、文档缺失或 Agent 不在线 | repository/filesystem | `not_found` / `offline` |
+| 文档不是普通文件、不是 UTF-8 或越过 Agent 根目录 | filesystem boundary | `invalid_input` |
+| 文档超过 262144 字节 | document reader | `document_too_large` |
+| 预设名称/成员为空，或目标 Agent 为空 | repository/application | `invalid_input` |
+| 预设/Agent/Skill ID 不存在 | repository | `not_found` |
+| 预设名称重复 | repository transaction | `conflict` |
+| 单个复制/启停失败 | application service | 该项变为 `failed`，其余项继续，结果保留 `warnings` |
+
+### 5. Good / Base / Bad Cases
+
+- **Good**：只读请求用已登记 `skill_id` 加白名单文件名读取；预设先预览，再按侧栏明确传入的 Agent ID 执行并刷新索引。
+- **Base**：目标已含 active 成员或停用成员，返回 `skip`；离线 Agent 保留索引并返回 `unavailable`，不误报删除。
+- **Bad**：前端提交 `C:\...\README.md`、空目标、越界 Skill、链接文档或超过上限的文件；后端拒绝且不发生磁盘写入。
+
+### 6. Tests Required
+
+- Rust：文档读取断言只接受白名单、普通文件、UTF-8、256 KiB 上限和越界拒绝；缺失文档返回 `not_found`。
+- Rust：预设 CRUD 断言名称/成员规范化、重复成员、重命名、删除和旧数据库迁移；预览/执行断言 copy/enable/disable/skip/unavailable 计划及逐项结果。
+- 跨层：静态核对命令实现、`generate_handler!`、`frontend/src/api.ts` wrapper、DTO 字段和 snake_case/camelCase 参数映射。
+- 前端：typecheck/build；文档加载、缺失/过大/失败状态和预设 busy/确认/部分失败汇总可见。
+
+### 7. Wrong vs Correct
+
+#### Wrong
+
+```tsx
+await invoke('get_skill_document', { path: localPath })
+await invoke('apply_preset', { request: previewResult })
+```
+
+#### Correct
+
+```tsx
+const document = await api.getSkillDocument(skill.id, 'SKILL.md')
+const preview = await api.previewPresetApply(request)
+// 用户确认后才把同一份业务请求交给后端重新规划并执行
+const result = await api.applyPreset(request)
+```
+
 ## 命名与序列化
 
 ### DTO 字段
@@ -64,6 +147,7 @@ Rust command 还必须出现在 `src-tauri/src/lib.rs::generate_handler![]`。�
 - `LlmConfig.api_key` 当前在 TypeScript 中额外标为 optional，是既有兼容例外；Rust contract 仍输出该 key。新增字段不得用 optional 掩盖 contract 漂移。
 - `PathAvailability` 序列化为 `online/offline`。
 - `Skill.status` 是 `active/inactive`；旧数据库 `missing/deleted/trashed` 在 Rust migration 处理，不暴露成正常 UI 状态。
+- `Skill.function_category` 是单个规范主领域；`Skill.function_tags` 是 JSON 数组字符串，最多 6 个细粒度标签。Rust LLM adapter 在写入前去空、去重并移除分类重复项，前端不得重新定义这套清洗规则。
 
 ### Command 参数
 

@@ -8,6 +8,7 @@ mod ports;
 
 use application::cloud_sync::CloudSyncService;
 use application::jobs::JobManager;
+use application::presets::PresetService;
 use directories::ProjectDirs;
 use infra::cloud_sync_state::CloudSyncStateStore;
 use infra::config::ConfigStore;
@@ -25,6 +26,7 @@ pub struct AppState {
     llm: LlmService,
     jobs: JobManager,
     cloud_sync: CloudSyncService,
+    presets: PresetService,
 }
 
 impl AppState {
@@ -36,6 +38,7 @@ impl AppState {
         let legacy_env = legacy_env_path();
         let config = ConfigStore::new(root.join("settings.json"), legacy_env);
         let engine = SkillEngine::new(repo.clone());
+        let presets = PresetService::new(repo.clone(), engine.clone());
         let llm = LlmService::new(repo.clone(), config.clone());
         let cloud_sync = CloudSyncService::new(
             repo.clone(),
@@ -51,6 +54,7 @@ impl AppState {
             llm,
             jobs: JobManager::default(),
             cloud_sync,
+            presets,
         })
     }
 }
@@ -88,6 +92,13 @@ pub fn run() {
             commands::set_skill_status,
             commands::enable_skill_for_agent,
             commands::delete_skill,
+            commands::list_presets,
+            commands::create_preset,
+            commands::update_preset,
+            commands::delete_preset,
+            commands::preview_preset_apply,
+            commands::apply_preset,
+            commands::get_skill_document,
             commands::get_llm_config,
             commands::update_llm_config,
             commands::get_webdav_config,

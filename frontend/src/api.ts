@@ -28,6 +28,73 @@ export type Skill = {
   analyzed_at: string | null
 }
 
+export type SkillDocumentName = 'SKILL.md' | 'README.md'
+
+export type SkillDocument = {
+  filename: SkillDocumentName
+  content: string
+  size_bytes: number
+}
+
+export type Preset = {
+  id: number
+  name: string
+  skill_keys: string[]
+  created_at: string
+  updated_at: string
+}
+
+export type PresetPayload = {
+  name: string
+  skill_keys: string[]
+}
+
+export type PresetApplyMode = 'activate' | 'deactivate'
+export type PresetActionKind = 'copy' | 'enable' | 'disable' | 'skip' | 'unavailable' | 'failed'
+
+export type PresetApplyRequest = {
+  preset_id: number
+  target_agent_ids: number[]
+  mode: PresetApplyMode
+}
+
+export type PresetAction = {
+  agent_id: number
+  agent_name: string
+  skill_key: string
+  action: PresetActionKind
+  skill_id: number | null
+  source_skill_id: number | null
+  reason: string | null
+}
+
+export type PresetApplyPreview = {
+  preset_id: number
+  mode: PresetApplyMode
+  target_count: number
+  member_count: number
+  to_enable: number
+  to_disable: number
+  to_copy: number
+  skipped: number
+  unavailable: number
+  actions: PresetAction[]
+  warnings: string[]
+}
+
+export type PresetApplyResult = {
+  preset_id: number
+  mode: PresetApplyMode
+  added: number
+  enabled: number
+  disabled: number
+  skipped: number
+  unavailable: number
+  failed: number
+  actions: PresetAction[]
+  warnings: string[]
+}
+
 export type LlmConfig = {
   configured: boolean
   base_url: string
@@ -218,5 +285,12 @@ export const api = {
   setSkillStatus: (id: number, status: 'active' | 'inactive') => command<Skill>('set_skill_status', { skillId: id, status }),
   enableSkillForAgent: (source_skill_id: number, target_agent_id: number) => command<Skill>('enable_skill_for_agent', { sourceSkillId: source_skill_id, targetAgentId: target_agent_id }),
   deleteSkill: (id: number) => command<{ skill_id: number; original_path: string; removed: boolean }>('delete_skill', { skillId: id }),
+  listPresets: () => command<Preset[]>('list_presets'),
+  createPreset: (payload: PresetPayload) => command<Preset>('create_preset', { payload }),
+  updatePreset: (id: number, payload: PresetPayload) => command<Preset>('update_preset', { presetId: id, payload }),
+  deletePreset: (id: number) => command<void>('delete_preset', { presetId: id }),
+  previewPresetApply: (request: PresetApplyRequest) => command<PresetApplyPreview>('preview_preset_apply', { request }),
+  applyPreset: (request: PresetApplyRequest) => command<PresetApplyResult>('apply_preset', { request }),
+  getSkillDocument: (id: number, filename: SkillDocumentName) => command<SkillDocument>('get_skill_document', { skillId: id, filename }),
   openPath: (path: string) => command<void>('open_path', { path })
 }

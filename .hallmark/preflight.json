@@ -1,0 +1,27 @@
+{
+  "date": "2026-08-04",
+  "project": "SkillManage",
+  "framework": "React 19 + TypeScript + Vite + Tauri 2",
+  "existing_system": {
+    "fonts": ["Space Grotesk", "Inter", "JetBrains Mono"],
+    "spacing": "4px-based tokens",
+    "radius": "6px controls, 10px surfaces, pill metadata",
+    "motion": "CSS transitions with reduced-motion fallback",
+    "palette": "OKLCH design tokens in frontend/src/styles.css"
+  },
+  "preserved": [
+    "N3 side-rail agent navigation",
+    "light and dark theme architecture",
+    "existing category tone colors",
+    "existing modal, focus, and responsive primitives"
+  ],
+  "introduced": [
+    "Catalogue macrostructure for the Skill inventory",
+    "Coral primary accent",
+    "named presets with impact preview",
+    "tag filtering",
+    "source document preview"
+  ],
+  "motion_library": null,
+  "image_assets": null
+}

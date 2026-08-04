@@ -194,6 +194,19 @@ Agent 全部校验通过后再把 `agent_protected_keys` 合并到 snapshot；�
 
 网络、清洗、持久化错误使用 `AppError::Llm`、`Json` 或底层稳定类别；响应正文对外最多截断，不返回凭据。
 
+## 分类与标签边界
+
+`function_category` 和 `function_tags` 来自同一次 LLM 分析，但不是同一种字段：
+
+- `function_category` 是唯一的高层主领域，只能使用 `CATEGORIES` 中的一个规范值；模型返回未知值时归入 `其他`，不能把任意新分类扩散到 UI 分组。
+- `function_tags` 是 0-6 个细粒度能力、技术、对象或使用场景标签，存储为 JSON 数组。adapter 负责 trim、限长、去空、大小写不敏感去重，并过滤与规范分类相同或被分类完整包含的宽泛词。
+- Prompt 必须明确分类和标签的职责差异，并允许没有合适标签时返回空数组；不能要求模型为了满足数量而重复分类。
+- 前端可以用分类组织页面、用标签多选筛选；两者共享同一个分析结果，但不共享同一个筛选语义。
+
+这套清洗必须位于 `infra/llm.rs` 的唯一 adapter 边界，不能让 React 或 SQLite repository 各自实现第二套分类/标签规则。
+
+相关纯函数测试至少断言：未知分类回退为 `其他`、分类重复标签被移除、标签重复被去重，以及 Prompt 包含职责边界。
+
 ## Prompt 与隐私
 
 - Prompt/分类常量由 LLM adapter 单点拥有，不复制到 command/UI。

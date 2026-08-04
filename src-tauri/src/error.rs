@@ -14,6 +14,8 @@ pub enum AppError {
     Offline(String),
     #[error("文件操作失败: {0}")]
     Io(#[from] std::io::Error),
+    #[error("来源文档过大（{0} 字节，最多支持 262144 字节）")]
+    DocumentTooLarge(u64),
     #[error("数据库操作失败: {0}")]
     Database(#[from] rusqlite::Error),
     #[error("配置解析失败: {0}")]
@@ -46,6 +48,7 @@ impl AppError {
             Self::Conflict(_) => "conflict",
             Self::Offline(_) => "offline",
             Self::Io(_) => "io_error",
+            Self::DocumentTooLarge(_) => "document_too_large",
             Self::Database(_) => "database_error",
             Self::Json(_) => "json_error",
             Self::Llm(_) => "llm_error",

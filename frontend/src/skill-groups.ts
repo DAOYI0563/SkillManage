@@ -6,7 +6,10 @@ export type SkillGroup = {
   items: Skill[]
   summary: string | null
   category: string
+  tags: string[]
 }
+
+export const UNTAGGED_TAG = '__untagged__'
 
 export function parseFunctionTags(value: string | null | undefined): string[] {
   if (!value?.trim()) return []
@@ -61,8 +64,13 @@ export function groupSkills(skills: Skill[]): SkillGroup[] {
     })
     const summarySource = sorted.find((item) => item.function_summary_zh)?.function_summary_zh ?? null
     const category = sorted.find((item) => item.function_category)?.function_category || '未分类'
-    return { key, name: sorted[0]?.name ?? key, items: sorted, summary: summarySource ? limitChineseSummary(summarySource) : null, category }
+    const tags = Array.from(new Set(sorted.flatMap((item) => parseFunctionTags(item.function_tags)))).sort((a, b) => a.localeCompare(b))
+    return { key, name: sorted[0]?.name ?? key, items: sorted, summary: summarySource ? limitChineseSummary(summarySource) : null, category, tags }
   }).sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
+}
+
+export function groupMatchesTag(group: SkillGroup, tag: string) {
+  return tag === UNTAGGED_TAG ? group.tags.length === 0 : group.tags.includes(tag)
 }
 
 export function summarizeUniqueSkills(skills: Skill[]) {

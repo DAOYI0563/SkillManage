@@ -24,7 +24,13 @@ import {
   type CloudSyncResult,
   type LlmConfig,
   type LlmConfigUpdate,
+  type Preset,
+  type PresetApplyMode,
+  type PresetApplyPreview,
+  type PresetApplyResult,
+  type PresetPayload,
   type Skill,
+  type SkillDocumentName,
   type ThemePreference,
   type WebDavConfig,
   type WebDavConfigUpdate,
@@ -32,10 +38,12 @@ import {
   api
 } from './api'
 import { CloudSyncDialog } from './components/CloudSyncDialog'
+import { PresetPanel } from './components/PresetPanel'
 import { SkillCard } from './components/SkillCard'
 import { SkillDetailDialog } from './components/SkillDetailDialog'
 import { SystemSettingsDialog } from './components/SystemSettingsDialog'
-import { agentIcon, groupSkills, summarizeUniqueSkills, type SkillGroup } from './skill-groups'
+import { TagFilter } from './components/TagFilter'
+import { agentIcon, groupMatchesTag, groupSkills, summarizeUniqueSkills, type SkillGroup } from './skill-groups'
 import './styles.css'
 
 function App() {
@@ -46,6 +54,7 @@ function App() {
   const [theme, setTheme] = useState<ThemePreference>('system')
   const [searchQuery, setSearchQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
+  const [tagFilters, setTagFilters] = useState<Set<string>>(new Set())
   const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null)
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
@@ -58,6 +67,8 @@ function App() {
   const [cloudSyncOpen, setCloudSyncOpen] = useState(false)
   const [cloudSyncPreview, setCloudSyncPreview] = useState<CloudSyncPreview | null>(null)
   const [detailGroupKey, setDetailGroupKey] = useState<string | null>(null)
+  const [presets, setPresets] = useState<Preset[]>([])
+  const [selectedPresetId, setSelectedPresetId] = useState<number | null>(null)
   const cloudSyncTriggerRef = useRef<HTMLButtonElement>(null)
 
   const selectedAgent = useMemo(
@@ -81,10 +92,15 @@ function App() {
     () => Array.from(new Set(skillGroups.map((group) => group.category))).sort(),
     [skillGroups]
   )
+  const availableTags = useMemo(
+    () => Array.from(new Set(skillGroups.flatMap((group) => group.tags))).sort((a, b) => a.localeCompare(b)),
+    [skillGroups]
+  )
   const visibleGroups = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
     return skillGroups.filter((group) => {
       if (categoryFilter !== 'all' && group.category !== categoryFilter) return false
+      if (tagFilters.size > 0 && !Array.from(tagFilters).some((tag) => groupMatchesTag(group, tag))) return false
       if (!query) return true
       const haystack = [
         group.name,
@@ -94,7 +110,7 @@ function App() {
       ].join(' ').toLowerCase()
       return haystack.includes(query)
     })
-  }, [skillGroups, searchQuery, categoryFilter])
+  }, [skillGroups, searchQuery, categoryFilter, tagFilters])
   const visibleGroupedByCategory = useMemo(() => {
     return visibleGroups.reduce<Record<string, SkillGroup[]>>((acc, group) => {
       acc[group.category] = acc[group.category] || []
@@ -142,13 +158,20 @@ function App() {
     })
   }
 
+  async function loadPresets() {
+    const nextPresets = await api.listPresets()
+    setPresets(nextPresets)
+    setSelectedPresetId((current) => current !== null && nextPresets.some((preset) => preset.id === current) ? current : nextPresets[0]?.id ?? null)
+  }
+
   async function bootstrap() {
-    const [config, nextWebDavConfig, nextTheme, nextAgents, nextSkills] = await Promise.all([
+    const [config, nextWebDavConfig, nextTheme, nextAgents, nextSkills, nextPresets] = await Promise.all([
       api.llmConfig(true),
       api.webdavConfig(),
       api.theme(),
       api.agents(),
-      api.allSkills('all')
+      api.allSkills('all'),
+      api.listPresets()
     ])
     setLlmConfig(config)
     setLlmForm({ base_url: config.base_url || '', api_key: config.api_key || '', model: config.model || '', timeout: config.timeout || 60, concurrency: config.concurrency || 5 })
@@ -156,6 +179,8 @@ function App() {
     setTheme(nextTheme.theme)
     setAgents(nextAgents)
     setSkills(nextSkills)
+    setPresets(nextPresets)
+    setSelectedPresetId(nextPresets[0]?.id ?? null)
   }
 
   useEffect(() => {
@@ -200,6 +225,7 @@ function App() {
 
   function handleSelectAgent(agentId: number | null) {
     setSelectedAgentId((current) => current === agentId ? null : agentId)
+    setTagFilters(new Set())
     clearSelection()
   }
 
@@ -380,6 +406,107 @@ function App() {
       await loadAgents()
       await loadSkills()
     })
+  }
+
+  async function handleCreatePreset(payload: PresetPayload): Promise<Preset> {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const created = await api.createPreset(payload)
+      await loadPresets()
+      setSelectedPresetId(created.id)
+      setMessage(`预设已保存：${created.name}`)
+      return created
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      throw err
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleUpdatePreset(id: number, payload: PresetPayload): Promise<Preset> {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const updated = await api.updatePreset(id, payload)
+      await loadPresets()
+      setSelectedPresetId(updated.id)
+      setMessage(`预设已更新：${updated.name}`)
+      return updated
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      throw err
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDeletePreset(preset: Preset): Promise<void> {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      await api.deletePreset(preset.id)
+      await loadPresets()
+      setMessage(`已删除预设：${preset.name}；Skill 目录未改动。`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      throw err
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function presetRequest(presetId: number, mode: PresetApplyMode) {
+    const targetAgentIds = selectedAgentId === null ? agents.map((agent) => agent.id) : [selectedAgentId]
+    return { preset_id: presetId, target_agent_ids: targetAgentIds, mode }
+  }
+
+  async function handlePreviewPresetApply(presetId: number, mode: PresetApplyMode): Promise<PresetApplyPreview> {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      return await api.previewPresetApply(presetRequest(presetId, mode))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      throw err
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleApplyPreset(presetId: number, mode: PresetApplyMode): Promise<PresetApplyResult> {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const result = await api.applyPreset(presetRequest(presetId, mode))
+      await Promise.all([loadAgents(), loadSkills()])
+      setMessage(`预设已执行：新增 ${result.added}，启用 ${result.enabled}，停用 ${result.disabled}，跳过 ${result.skipped}，失败 ${result.failed + result.unavailable}。`)
+      return result
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      throw err
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function handleToggleTag(tag: string) {
+    setTagFilters((current) => {
+      const next = new Set(current)
+      if (next.has(tag)) next.delete(tag)
+      else next.add(tag)
+      return next
+    })
+  }
+
+  async function handleReadDocument(skillId: number, filename: SkillDocumentName) {
+    return api.getSkillDocument(skillId, filename)
   }
 
   async function handleDeleteGroups(groups: SkillGroup[]) {
@@ -626,6 +753,7 @@ function App() {
               <option value="all">全部分类</option>
               {categories.map((category) => <option value={category} key={category}>{category}</option>)}
             </select>
+            <TagFilter tags={availableTags} selectedTags={tagFilters} disabled={loading || busy} onToggle={handleToggleTag} onClear={() => setTagFilters(new Set())} />
             <button onClick={() => run(loadSkills)} disabled={loading}><RefreshCw aria-hidden="true" />刷新</button>
             <button onClick={handleSyncAll} disabled={loading || busy || agents.length === 0}><ScanLine aria-hidden="true" />扫描本地</button>
             <button ref={cloudSyncTriggerRef} className="primary-lite" onClick={handleOpenCloudSync} disabled={loading || busy}><Cloud aria-hidden="true" />云同步</button>
@@ -633,6 +761,21 @@ function App() {
             <button onClick={() => handleAnalyzeAll(true)} disabled={!llmConfig?.configured || loading || busy || agents.length === 0}><RotateCcw aria-hidden="true" />重新分析</button>
           </div>
         </div>
+
+        <PresetPanel
+          presets={presets}
+          groups={skillGroups}
+          selectedGroups={selectedGroups}
+          selectedPresetId={selectedPresetId}
+          targetLabel={selectedAgent ? selectedAgent.name : '全部 Agents'}
+          busy={loading || busy}
+          onSelectPreset={setSelectedPresetId}
+          onCreatePreset={handleCreatePreset}
+          onUpdatePreset={handleUpdatePreset}
+          onDeletePreset={handleDeletePreset}
+          onPreviewApply={handlePreviewPresetApply}
+          onApplyPreset={handleApplyPreset}
+        />
 
         <div className="meta-line">{selectedAgent ? `${selectedAgent.name} · ` : ''}共 {visibleGroups.length} 个 skill · 已选择 {selectedGroups.length} 个 · 亮起 Agent 图标 = 使用中，变暗 = 暂不使用</div>
         <div className="batch-bar">
@@ -691,6 +834,7 @@ function App() {
         busy={loading || busy}
         onClose={() => setDetailGroupKey(null)}
         onOpenPath={(path) => run(() => api.openPath(path))}
+        onReadDocument={handleReadDocument}
       />
       <SystemSettingsDialog
         open={settingsOpen}

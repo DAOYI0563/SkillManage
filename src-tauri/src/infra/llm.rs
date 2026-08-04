@@ -128,27 +128,20 @@ impl LlmService {
                 .unwrap_or(""),
             1200,
         );
-        let mut category = parsed
-            .get("category")
-            .and_then(Value::as_str)
-            .unwrap_or("其他")
-            .trim()
-            .to_owned();
-        if !CATEGORIES.contains(&category.as_str()) {
-            category = truncate(&category, 40);
-        }
-        let tags = parsed
-            .get("tags")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .take(6)
-                    .map(|v| truncate(v.trim(), 24))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let category = canonical_category(
+            parsed
+                .get("category")
+                .and_then(Value::as_str)
+                .unwrap_or("其他"),
+        );
+        let tags = normalize_tags(
+            &category,
+            parsed
+                .get("tags")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
+        );
         self.repo.update_analysis(
             skill_id,
             &zh,
@@ -173,9 +166,50 @@ fn chat_url(base: &str) -> String {
 
 fn prompt(name: &str, description: &str, body: &str) -> String {
     format!(
-        "你是本地 Agent Skill 管理器的分析服务。用一句简体中文总结功能，生成英文总结，选择中文分类并给出 2-6 个中文标签。分类尽量选择：{}。只返回 JSON：{{\"summary_zh\":\"...\",\"summary_en\":\"...\",\"category\":\"...\",\"tags\":[\"...\"]}}。\nSkill 名称：{name}\n原始 description：{description}\nSKILL.md：\n{body}",
+        "你是本地 Agent Skill 管理器的分析服务。用一句简体中文总结功能，生成英文总结。\n分类是唯一的高层主领域，只能从以下选项选择一个：{}。标签是分类之下的细粒度能力、技术、对象或使用场景，可以有 0-6 个；不要重复分类名称、分类中的宽泛词或分类的同义改写，也不要为了凑数生成标签。\n只返回 JSON：{{\"summary_zh\":\"...\",\"summary_en\":\"...\",\"category\":\"...\",\"tags\":[\"...\"]}}。\nSkill 名称：{name}\n原始 description：{description}\nSKILL.md：\n{body}",
         CATEGORIES.join("、")
     )
+}
+
+fn canonical_category(value: &str) -> String {
+    let normalized = value.trim();
+    CATEGORIES
+        .iter()
+        .find(|candidate| candidate.eq_ignore_ascii_case(normalized))
+        .copied()
+        .unwrap_or("其他")
+        .to_owned()
+}
+
+fn normalize_tags(category: &str, values: &[Value]) -> Vec<String> {
+    let category_key = normalize_label(category);
+    let mut tags = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for value in values {
+        let Some(raw) = value.as_str() else {
+            continue;
+        };
+        let tag = truncate(raw.trim(), 24);
+        let tag_key = normalize_label(&tag);
+        if tag_key.is_empty()
+            || tag_key == category_key
+            || (tag_key.chars().count() >= 2
+                && (category_key.contains(&tag_key) || tag_key.contains(&category_key)))
+            || !seen.insert(tag_key)
+        {
+            continue;
+        }
+        tags.push(tag);
+        if tags.len() == 6 {
+            break;
+        }
+    }
+    tags
+}
+
+fn normalize_label(value: &str) -> String {
+    value.split_whitespace().collect::<String>().to_lowercase()
 }
 
 fn extract_json(text: &str) -> AppResult<Value> {
@@ -246,6 +280,33 @@ mod tests {
             extract_json("```json\n{\"category\":\"其他\"}\n```").unwrap()["category"],
             "其他"
         );
+    }
+
+    #[test]
+    fn canonicalizes_categories_and_removes_category_like_tags() {
+        assert_eq!(canonical_category("  代码开发与调试 "), "代码开发与调试");
+        assert_eq!(canonical_category("一个未知分类"), "其他");
+
+        let tags = normalize_tags(
+            "代码开发与调试",
+            &[
+                Value::String("代码开发与调试".into()),
+                Value::String("代码开发".into()),
+                Value::String(" Rust ".into()),
+                Value::String("rust".into()),
+                Value::String("自动化测试".into()),
+                Value::Null,
+            ],
+        );
+        assert_eq!(tags, vec!["Rust", "自动化测试"]);
+    }
+
+    #[test]
+    fn prompt_explains_the_category_and_tag_boundary() {
+        let text = prompt("demo", "description", "body");
+        assert!(text.contains("唯一的高层主领域"));
+        assert!(text.contains("0-6 个"));
+        assert!(text.contains("不要重复分类名称"));
     }
 
     #[tokio::test]

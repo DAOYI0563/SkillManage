@@ -1,8 +1,10 @@
 use crate::AppState;
 use crate::contracts::{
     Agent, AnalyzeJob, AnalyzeResult, CloudSyncConflictResolution, CloudSyncPreview,
-    CloudSyncResult, DeleteResult, LlmConfig, LlmConfigUpdate, Skill, SyncResult, ThemeConfig,
-    ThemeConfigUpdate, WebDavConfig, WebDavConfigUpdate, WebDavConnectionResult,
+    CloudSyncResult, DeleteResult, LlmConfig, LlmConfigUpdate, Preset, PresetApplyPreview,
+    PresetApplyRequest, PresetApplyResult, PresetPayload, Skill, SkillDocument, SkillDocumentName,
+    SyncResult, ThemeConfig, ThemeConfigUpdate, WebDavConfig, WebDavConfigUpdate,
+    WebDavConnectionResult,
 };
 use crate::error::{AppError, AppResult};
 use crate::infra::filesystem::WindowsFileSystem;
@@ -88,6 +90,64 @@ pub async fn enable_skill_for_agent(
 pub async fn delete_skill(state: State<'_, AppState>, skill_id: i64) -> AppResult<DeleteResult> {
     let engine = state.engine.clone();
     tauri::async_runtime::spawn_blocking(move || engine.delete_skill(skill_id))
+        .await
+        .map_err(|error| AppError::Internal(error.to_string()))?
+}
+
+#[tauri::command]
+pub fn list_presets(state: State<'_, AppState>) -> AppResult<Vec<Preset>> {
+    state.presets.list()
+}
+
+#[tauri::command]
+pub fn create_preset(state: State<'_, AppState>, payload: PresetPayload) -> AppResult<Preset> {
+    state.presets.create(payload)
+}
+
+#[tauri::command]
+pub fn update_preset(
+    state: State<'_, AppState>,
+    preset_id: i64,
+    payload: PresetPayload,
+) -> AppResult<Preset> {
+    state.presets.update(preset_id, payload)
+}
+
+#[tauri::command]
+pub fn delete_preset(state: State<'_, AppState>, preset_id: i64) -> AppResult<()> {
+    state.presets.delete(preset_id)
+}
+
+#[tauri::command]
+pub async fn preview_preset_apply(
+    state: State<'_, AppState>,
+    request: PresetApplyRequest,
+) -> AppResult<PresetApplyPreview> {
+    let presets = state.presets.clone();
+    tauri::async_runtime::spawn_blocking(move || presets.preview(request))
+        .await
+        .map_err(|error| AppError::Internal(error.to_string()))?
+}
+
+#[tauri::command]
+pub async fn apply_preset(
+    state: State<'_, AppState>,
+    request: PresetApplyRequest,
+) -> AppResult<PresetApplyResult> {
+    let presets = state.presets.clone();
+    tauri::async_runtime::spawn_blocking(move || presets.apply(request))
+        .await
+        .map_err(|error| AppError::Internal(error.to_string()))?
+}
+
+#[tauri::command]
+pub async fn get_skill_document(
+    state: State<'_, AppState>,
+    skill_id: i64,
+    filename: SkillDocumentName,
+) -> AppResult<SkillDocument> {
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.read_document(skill_id, filename))
         .await
         .map_err(|error| AppError::Internal(error.to_string()))?
 }

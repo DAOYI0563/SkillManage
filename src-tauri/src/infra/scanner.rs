@@ -1,4 +1,4 @@
-use crate::contracts::{DeleteResult, Skill, SyncResult};
+use crate::contracts::{DeleteResult, Skill, SkillDocument, SkillDocumentName, SyncResult};
 use crate::domain::skill::{is_skill_dir, parse_skill_md};
 use crate::error::{AppError, AppResult};
 use crate::infra::db::SqliteRepository;
@@ -89,6 +89,59 @@ impl SkillEngine {
             removed,
             offline: false,
             errors,
+        })
+    }
+
+    pub fn read_document(
+        &self,
+        skill_id: i64,
+        filename: SkillDocumentName,
+    ) -> AppResult<SkillDocument> {
+        const MAX_DOCUMENT_BYTES: u64 = 256 * 1024;
+
+        let skill = self.repo.get_skill(skill_id)?;
+        let agent = self.repo.get_agent(skill.agent_id)?;
+        let root = PathBuf::from(&agent.skills_path);
+        let disabled = WindowsFileSystem::disabled_root(&root)?;
+        let path = PathBuf::from(&skill.path);
+        let source_root = if WindowsFileSystem::ensure_direct_child(&path, &root).is_ok() {
+            root
+        } else if WindowsFileSystem::ensure_direct_child(&path, &disabled).is_ok() {
+            disabled
+        } else {
+            return Err(AppError::InvalidInput(
+                "来源 Skill 不在 Agent 管理边界内".into(),
+            ));
+        };
+        if !source_root.is_dir() {
+            return Err(AppError::Offline("Agent 路径当前不可访问".into()));
+        }
+        WindowsFileSystem::validate_skill_tree(&path)?;
+
+        let document_path = path.join(filename.filename());
+        let metadata = fs::symlink_metadata(&document_path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                AppError::NotFound(format!("来源文档不存在: {}", filename.filename()))
+            } else {
+                AppError::Io(error)
+            }
+        })?;
+        if !metadata.file_type().is_file() {
+            return Err(AppError::InvalidInput("来源文档不是普通文件".into()));
+        }
+        if metadata.len() > MAX_DOCUMENT_BYTES {
+            return Err(AppError::DocumentTooLarge(metadata.len()));
+        }
+        let bytes = fs::read(&document_path)?;
+        if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
+            return Err(AppError::DocumentTooLarge(bytes.len() as u64));
+        }
+        let content = String::from_utf8(bytes)
+            .map_err(|_| AppError::InvalidInput("来源文档不是 UTF-8 文本".into()))?;
+        Ok(SkillDocument {
+            filename: filename.filename().into(),
+            content,
+            size_bytes: metadata.len(),
         })
     }
 
@@ -379,6 +432,37 @@ mod tests {
         assert_eq!(copied.agent_id, target_agent.id);
         assert_eq!(copied.status, "active");
         assert!(Path::new(&copied.path).join("SKILL.md").is_file());
+    }
+
+    #[test]
+    fn reads_only_small_text_documents_inside_registered_skill() {
+        let temp = tempdir().unwrap();
+        let root = temp.path().join("skills");
+        let skill_path = root.join("demo");
+        fs::create_dir_all(&skill_path).unwrap();
+        fs::write(skill_path.join("SKILL.md"), "# demo").unwrap();
+        fs::write(skill_path.join("README.md"), "read me").unwrap();
+        let repo = SqliteRepository::new(temp.path().join("skillmanage.db"));
+        repo.initialize().unwrap();
+        let agent = repo.create_agent("Docs", &root).unwrap();
+        let engine = SkillEngine::new(repo.clone());
+        engine.sync_agent(agent.id).unwrap();
+        let skill = repo
+            .list_skills("active", Some(agent.id))
+            .unwrap()
+            .remove(0);
+
+        let document = engine
+            .read_document(skill.id, SkillDocumentName::ReadmeMd)
+            .unwrap();
+        assert_eq!(document.content, "read me");
+        assert_eq!(document.filename, "README.md");
+
+        fs::write(skill_path.join("README.md"), vec![b'x'; 256 * 1024 + 1]).unwrap();
+        assert!(matches!(
+            engine.read_document(skill.id, SkillDocumentName::ReadmeMd),
+            Err(AppError::DocumentTooLarge(_))
+        ));
     }
 
     #[test]
