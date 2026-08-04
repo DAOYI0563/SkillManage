@@ -175,3 +175,36 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 6: Hallmark 暗色主题界面美化
+
+**Date**: 2026-08-04
+**Task**: Hallmark 暗色主题界面美化
+**Branch**: `master`
+
+### Summary
+
+使用 Hallmark 将 SkillManage 调整为 Workbench + Cobalt 暗色主题；统一语义 OKLCH token、表单/工具栏/卡片/弹窗/同步状态样式，补充窄屏触控尺寸和输入省略；完成 Kimi WebBridge 桌面/移动截图验收。前端 typecheck/build、Rust fmt、diff 校验通过；Rust clippy/test 因 WSL 缺少 glib-2.0/gobject-2.0 pkg-config 开发库未能运行。保留 legacy/python 删除为工作区原有未提交改动。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `591b0c7` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
