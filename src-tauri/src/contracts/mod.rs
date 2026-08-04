@@ -94,6 +94,24 @@ pub struct WebDavConnectionResult {
     pub workspace_ready: bool,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemePreference {
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ThemeConfig {
+    pub theme: ThemePreference,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ThemeConfigUpdate {
+    pub theme: ThemePreference,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CloudSyncKey {
     pub agent_name: String,

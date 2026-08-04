@@ -67,6 +67,9 @@ onClick={(event) => {
 - 状态通过语义类组合：`selected`、`lit`、`dim`、`success`、`error`、`path-offline`。
 - 新类名描述组件/状态职责，不使用仅表示颜色的名称作为业务类。
 - 响应式规则与所属组件样式放在同一逻辑区域；当前设置对话框在 `@media (max-width: 900px)` 下折为单列。
+- 颜色一律复用 `:root` 语义 token（`--surface-*`、`--text-*`、`--primary-soft-*`、`--success/warning/danger-*` 等），不在组件或规则中写死色值。
+- 暗色主题由 `styles.css` 顶部 `:root[data-theme="dark"]` 覆盖同一套 token 实现；前端根据偏好设置 `html[data-theme]`（“跟随系统”时用 `matchMedia('(prefers-color-scheme: dark)')` 实时解析），主题偏好经 `get_theme`/`set_theme` 持久化在 `settings.json`。新增浅色/深色配色只需改 token，不复制组件样式。
+- 分类 tone 徽章（`.tone-*`）浅色值写在类内，深色变体放在 `:root[data-theme="dark"] .tone-*` 中覆盖。
 
 ## Dialog 与破坏性操作
 

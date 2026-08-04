@@ -1,4 +1,7 @@
-use crate::contracts::{LlmConfig, LlmConfigUpdate, WebDavConfig, WebDavConfigUpdate};
+use crate::contracts::{
+    LlmConfig, LlmConfigUpdate, ThemeConfig, ThemeConfigUpdate, ThemePreference, WebDavConfig,
+    WebDavConfigUpdate,
+};
 use crate::error::{AppError, AppResult};
 use crate::ports::SecretStore;
 use serde::{Deserialize, Serialize};
@@ -30,6 +33,8 @@ struct Settings {
     timeout: f64,
     #[serde(default = "default_concurrency")]
     concurrency: usize,
+    #[serde(default = "default_theme")]
+    theme: ThemePreference,
     #[serde(default)]
     webdav: WebDavSettings,
 }
@@ -41,6 +46,10 @@ fn default_concurrency() -> usize {
     5
 }
 
+fn default_theme() -> ThemePreference {
+    ThemePreference::System
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -48,6 +57,7 @@ impl Default for Settings {
             model: String::new(),
             timeout: default_timeout(),
             concurrency: default_concurrency(),
+            theme: default_theme(),
             webdav: WebDavSettings::default(),
         }
     }
@@ -157,6 +167,22 @@ impl ConfigStore {
         let mut settings = self.read_settings()?;
         settings.webdav = WebDavSettings::default();
         self.write_settings(&settings)
+    }
+
+    pub fn load_theme(&self) -> AppResult<ThemeConfig> {
+        let settings = self.read_settings()?;
+        Ok(ThemeConfig {
+            theme: settings.theme,
+        })
+    }
+
+    pub fn save_theme(&self, update: ThemeConfigUpdate) -> AppResult<ThemeConfig> {
+        let mut settings = self.read_settings()?;
+        settings.theme = update.theme;
+        self.write_settings(&settings)?;
+        Ok(ThemeConfig {
+            theme: settings.theme,
+        })
     }
 
     pub(crate) fn webdav_credentials(&self) -> AppResult<WebDavCredentials> {
@@ -405,6 +431,22 @@ mod tests {
             .unwrap();
         assert_eq!(config.timeout, 60.0);
         assert_eq!(config.concurrency, 5);
+    }
+
+    #[test]
+    fn persists_theme_preference() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("settings.json");
+        let config = isolated_config(path.clone());
+        assert_eq!(config.load_theme().unwrap().theme, ThemePreference::System);
+        config
+            .save_theme(ThemeConfigUpdate {
+                theme: ThemePreference::Dark,
+            })
+            .unwrap();
+        assert_eq!(config.load_theme().unwrap().theme, ThemePreference::Dark);
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("\"theme\": \"dark\""));
     }
 
     #[test]

@@ -1,8 +1,8 @@
 use crate::AppState;
 use crate::contracts::{
     Agent, AnalyzeJob, AnalyzeResult, CloudSyncConflictResolution, CloudSyncPreview,
-    CloudSyncResult, DeleteResult, LlmConfig, LlmConfigUpdate, Skill, SyncResult, WebDavConfig,
-    WebDavConfigUpdate, WebDavConnectionResult,
+    CloudSyncResult, DeleteResult, LlmConfig, LlmConfigUpdate, Skill, SyncResult, ThemeConfig,
+    ThemeConfigUpdate, WebDavConfig, WebDavConfigUpdate, WebDavConnectionResult,
 };
 use crate::error::{AppError, AppResult};
 use crate::infra::filesystem::WindowsFileSystem;
@@ -132,6 +132,16 @@ pub fn update_webdav_config(
 #[tauri::command]
 pub fn clear_webdav_config(state: State<'_, AppState>) -> AppResult<()> {
     state.cloud_sync.clear_webdav_config()
+}
+
+#[tauri::command]
+pub fn get_theme(state: State<'_, AppState>) -> AppResult<ThemeConfig> {
+    state.config.load_theme()
+}
+
+#[tauri::command]
+pub fn set_theme(state: State<'_, AppState>, payload: ThemeConfigUpdate) -> AppResult<ThemeConfig> {
+    state.config.save_theme(payload)
 }
 
 #[tauri::command]

@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Cloud,
   LayoutGrid,
-  Plus,
   Power,
   PowerOff,
   RefreshCw,
@@ -26,6 +25,7 @@ import {
   type LlmConfig,
   type LlmConfigUpdate,
   type Skill,
+  type ThemePreference,
   type WebDavConfig,
   type WebDavConfigUpdate,
   type WebDavConnectionResult,
@@ -43,6 +43,7 @@ function App() {
   const [skills, setSkills] = useState<Skill[]>([])
   const [llmConfig, setLlmConfig] = useState<LlmConfig | null>(null)
   const [webdavConfig, setWebdavConfig] = useState<WebDavConfig | null>(null)
+  const [theme, setTheme] = useState<ThemePreference>('system')
   const [searchQuery, setSearchQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null)
@@ -51,8 +52,6 @@ function App() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string>('')
   const [error, setError] = useState<string>('')
-  const [newAgentName, setNewAgentName] = useState('')
-  const [newAgentPath, setNewAgentPath] = useState('')
   const [llmForm, setLlmForm] = useState<LlmConfigUpdate>({ base_url: '', api_key: '', model: '', timeout: 60, concurrency: 5 })
   const [analysisJob, setAnalysisJob] = useState<AnalyzeJob | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -144,15 +143,17 @@ function App() {
   }
 
   async function bootstrap() {
-    const [config, nextWebDavConfig, nextAgents, nextSkills] = await Promise.all([
+    const [config, nextWebDavConfig, nextTheme, nextAgents, nextSkills] = await Promise.all([
       api.llmConfig(true),
       api.webdavConfig(),
+      api.theme(),
       api.agents(),
       api.allSkills('all')
     ])
     setLlmConfig(config)
     setLlmForm({ base_url: config.base_url || '', api_key: config.api_key || '', model: config.model || '', timeout: config.timeout || 60, concurrency: config.concurrency || 5 })
     setWebdavConfig(nextWebDavConfig)
+    setTheme(nextTheme.theme)
     setAgents(nextAgents)
     setSkills(nextSkills)
   }
@@ -160,6 +161,19 @@ function App() {
   useEffect(() => {
     run(bootstrap)
   }, [])
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    function applyTheme(source: MediaQueryList | MediaQueryListEvent) {
+      document.documentElement.dataset.theme = theme === 'system'
+        ? (source.matches ? 'dark' : 'light')
+        : theme
+    }
+    applyTheme(media)
+    if (theme !== 'system') return
+    media.addEventListener('change', applyTheme)
+    return () => media.removeEventListener('change', applyTheme)
+  }, [theme])
 
   useEffect(() => {
     if (selectedAgentId !== null && !agents.some((agent) => agent.id === selectedAgentId)) {
@@ -232,18 +246,19 @@ function App() {
     })
   }
 
-  async function handleAddAgent(event: FormEvent) {
-    event.preventDefault()
-    if (!newAgentName.trim() || !newAgentPath.trim()) return
-    await run(async () => {
-      const created = await api.addAgent({ name: newAgentName.trim(), skills_path: newAgentPath.trim() })
-      setNewAgentName('')
-      setNewAgentPath('')
+  async function handleAddAgent(name: string, path: string): Promise<Agent> {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const created = await api.addAgent({ name: name.trim(), skills_path: path.trim() })
       const result = await api.syncAgent(created.id)
+      await Promise.all([loadAgents(), loadSkills()])
       setMessage(`已添加并同步 ${created.name}：扫描 ${result.scanned} 个，活跃 ${result.active} 个`)
-      await loadAgents()
-      await loadSkills()
-    })
+      return created
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function handleSyncAll() {
@@ -437,6 +452,15 @@ function App() {
     setWebdavConfig({ configured: false, endpoint: '', username: '' })
   }
 
+  async function handleThemeChange(next: ThemePreference) {
+    await run(async () => {
+      const updated = await api.setTheme({ theme: next })
+      setTheme(updated.theme)
+      const labels: Record<ThemePreference, string> = { system: '跟随系统', light: '浅色', dark: '深色' }
+      setMessage(`外观主题已切换：${labels[updated.theme]}`)
+    })
+  }
+
   async function handleOpenCloudSync() {
     if (!webdavConfig?.configured) {
       setError('')
@@ -496,21 +520,6 @@ function App() {
             <p>按 Skill 管理，按功能分类展示</p>
           </div>
         </div>
-
-        <section className="panel add-panel">
-          <div className="panel-heading">
-            <h2>添加 Agent 路径</h2>
-            <button className="mini-action" type="submit" form="add-agent-form" disabled={loading || !newAgentName.trim() || !newAgentPath.trim()}>
-              <Plus aria-hidden="true" />
-              添加
-            </button>
-          </div>
-          <form id="add-agent-form" onSubmit={handleAddAgent}>
-            <input value={newAgentName} onChange={(e) => setNewAgentName(e.target.value)} placeholder="Agent 名称，例如 Gemini" />
-            <input value={newAgentPath} onChange={(e) => setNewAgentPath(e.target.value)} placeholder="Windows / UNC / WSL 路径，如 C:\\Users\\you\\.claude\\skills" />
-          </form>
-          <p className="panel-hint">扫描该目录以发现 Agent 的 Skills</p>
-        </section>
 
         <section className="panel llm-panel">
           <div className="panel-heading">
@@ -688,11 +697,14 @@ function App() {
         agents={agents}
         busy={loading || busy}
         webdavConfig={webdavConfig}
+        theme={theme}
         onClose={() => setSettingsOpen(false)}
+        onAddAgent={handleAddAgent}
         onSavePath={handleUpdateAgentPath}
         onTestWebDav={handleTestWebDav}
         onSaveWebDav={handleSaveWebDav}
         onClearWebDav={handleClearWebDav}
+        onThemeChange={handleThemeChange}
       />
       <CloudSyncDialog
         open={cloudSyncOpen}

@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react'
-import { PlugZap, Save, Unplug, X } from 'lucide-react'
-import type { Agent, WebDavConfig, WebDavConfigUpdate, WebDavConnectionResult } from '../api'
+import { PlugZap, Plus, Save, Unplug, X } from 'lucide-react'
+import type {
+  Agent,
+  ThemePreference,
+  WebDavConfig,
+  WebDavConfigUpdate,
+  WebDavConnectionResult
+} from '../api'
 import { ModalDialog } from './ModalDialog'
 
 type Props = {
@@ -8,11 +14,14 @@ type Props = {
   agents: Agent[]
   busy: boolean
   webdavConfig: WebDavConfig | null
+  theme: ThemePreference
   onClose: () => void
+  onAddAgent: (name: string, path: string) => Promise<Agent>
   onSavePath: (agent: Agent, path: string) => Promise<void>
   onTestWebDav: (payload: WebDavConfigUpdate) => Promise<WebDavConnectionResult>
   onSaveWebDav: (payload: WebDavConfigUpdate) => Promise<WebDavConfig>
   onClearWebDav: () => Promise<void>
+  onThemeChange: (theme: ThemePreference) => Promise<void>
 }
 
 export function SystemSettingsDialog({
@@ -20,11 +29,14 @@ export function SystemSettingsDialog({
   agents,
   busy,
   webdavConfig,
+  theme,
   onClose,
+  onAddAgent,
   onSavePath,
   onTestWebDav,
   onSaveWebDav,
-  onClearWebDav
+  onClearWebDav,
+  onThemeChange
 }: Props) {
   const [drafts, setDrafts] = useState<Record<number, string>>({})
   const [savingId, setSavingId] = useState<number | null>(null)
@@ -33,11 +45,17 @@ export function SystemSettingsDialog({
   const [webdavAction, setWebdavAction] = useState<'test' | 'save' | 'clear' | null>(null)
   const [webdavError, setWebdavError] = useState('')
   const [webdavNotice, setWebdavNotice] = useState('')
+  const [addDraft, setAddDraft] = useState({ name: '', path: '' })
+  const [addError, setAddError] = useState('')
+  const [addNotice, setAddNotice] = useState('')
 
   useEffect(() => {
     if (!open) return
     setDrafts(Object.fromEntries(agents.map((agent) => [agent.id, agent.skills_path])))
     setSaveError('')
+    setAddDraft({ name: '', path: '' })
+    setAddError('')
+    setAddNotice('')
     setWebdavDraft({
       endpoint: webdavConfig?.endpoint ?? '',
       username: webdavConfig?.username ?? '',
@@ -118,6 +136,21 @@ export function SystemSettingsDialog({
     }
   }
 
+  async function addAgent() {
+    const name = addDraft.name.trim()
+    const path = addDraft.path.trim()
+    if (!name || !path) return
+    setAddError('')
+    setAddNotice('')
+    try {
+      const created = await onAddAgent(name, path)
+      setAddDraft({ name: '', path: '' })
+      setAddNotice(`已添加并同步 ${created.name}。`)
+    } catch (error) {
+      setAddError(error instanceof Error ? error.message : String(error))
+    }
+  }
+
   return (
     <ModalDialog
       open={open}
@@ -132,7 +165,7 @@ export function SystemSettingsDialog({
           <header className="modal-header">
             <div>
               <h2 id="system-settings-title">系统设置</h2>
-              <p id="system-settings-description">修改 Agent 的 Skills 根目录，并配置可选的 WebDAV 云同步。</p>
+              <p id="system-settings-description">添加 Agent 的 Skills 根目录、修改现有路径，并配置可选的 WebDAV 云同步。</p>
             </div>
             <button className="icon-button modal-close" onClick={requestClose} disabled={isBusy} title="关闭" aria-label="关闭系统设置">
               <X aria-hidden="true" />
@@ -143,6 +176,45 @@ export function SystemSettingsDialog({
             保存新路径会清除该 Agent 的旧索引并立即扫描新目录，但不会删除或移动旧目录中的文件。
           </div>
           {saveError && <div className="settings-error">{saveError}</div>}
+
+          <section className="add-agent-settings" aria-labelledby="add-agent-settings-title">
+            <div className="webdav-heading">
+              <div>
+                <h3 id="add-agent-settings-title">添加 Agent 路径</h3>
+                <p>扫描该目录以发现 Agent 的 Skills。</p>
+              </div>
+            </div>
+            <div className="add-agent-form">
+              <label>
+                <span>Agent 名称</span>
+                <input
+                  value={addDraft.name}
+                  onChange={(event) => setAddDraft((current) => ({ ...current, name: event.target.value }))}
+                  placeholder="例如 Gemini"
+                  disabled={isBusy}
+                />
+              </label>
+              <label>
+                <span>Skills 路径</span>
+                <input
+                  value={addDraft.path}
+                  onChange={(event) => setAddDraft((current) => ({ ...current, path: event.target.value }))}
+                  placeholder="Windows / UNC / WSL 路径，如 C:\Users\you\.claude\skills"
+                  disabled={isBusy}
+                />
+              </label>
+              <button
+                className="primary"
+                onClick={addAgent}
+                disabled={isBusy || !addDraft.name.trim() || !addDraft.path.trim()}
+              >
+                <Plus aria-hidden="true" />
+                添加
+              </button>
+            </div>
+            {addNotice && <div className="settings-notice">{addNotice}</div>}
+            {addError && <div className="settings-error">{addError}</div>}
+          </section>
 
           <div className="agent-path-settings">
             {agents.map((agent) => {
@@ -175,6 +247,36 @@ export function SystemSettingsDialog({
             })}
             {agents.length === 0 && <div className="settings-empty">还没有 Agent，请先在左侧添加 Agent 路径。</div>}
           </div>
+
+          <section className="appearance-settings" aria-labelledby="appearance-settings-title">
+            <div className="webdav-heading">
+              <div>
+                <h3 id="appearance-settings-title">外观主题</h3>
+                <p>跟随系统会使用 Windows 的深浅色设置；也可在这里手动固定主题。</p>
+              </div>
+            </div>
+            <div className="theme-options" role="radiogroup" aria-label="外观主题">
+              {([
+                ['system', '跟随系统'],
+                ['light', '浅色'],
+                ['dark', '深色']
+              ] as const).map(([value, label]) => (
+                <label key={value} className={theme === value ? 'selected' : ''}>
+                  <input
+                    type="radio"
+                    name="theme"
+                    value={value}
+                    checked={theme === value}
+                    onChange={(event) => {
+                      if (event.target.checked) void onThemeChange(value)
+                    }}
+                    disabled={busy}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          </section>
 
           <section className="webdav-settings" aria-labelledby="webdav-settings-title">
             <div className="webdav-heading">

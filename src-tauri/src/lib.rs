@@ -94,6 +94,8 @@ pub fn run() {
             commands::test_webdav_connection,
             commands::update_webdav_config,
             commands::clear_webdav_config,
+            commands::get_theme,
+            commands::set_theme,
             commands::preview_cloud_sync,
             commands::apply_cloud_sync,
             commands::analyze_skill,

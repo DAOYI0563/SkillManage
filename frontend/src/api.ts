@@ -62,6 +62,16 @@ export type WebDavConnectionResult = {
   workspace_ready: boolean
 }
 
+export type ThemePreference = 'system' | 'light' | 'dark'
+
+export type ThemeConfig = {
+  theme: ThemePreference
+}
+
+export type ThemeConfigUpdate = {
+  theme: ThemePreference
+}
+
 export type CloudSyncKey = {
   agent_name: string
   directory_name: string
@@ -188,6 +198,8 @@ export const api = {
   testWebDavConnection: (payload: WebDavConfigUpdate) => command<WebDavConnectionResult>('test_webdav_connection', { payload }),
   updateWebDavConfig: (payload: WebDavConfigUpdate) => command<WebDavConfig>('update_webdav_config', { payload }),
   clearWebDavConfig: () => command<void>('clear_webdav_config'),
+  theme: () => command<ThemeConfig>('get_theme'),
+  setTheme: (payload: ThemeConfigUpdate) => command<ThemeConfig>('set_theme', { payload }),
   previewCloudSync: () => command<CloudSyncPreview>('preview_cloud_sync'),
   applyCloudSync: (previewId: string, resolutions: CloudSyncConflictResolution[]) => command<CloudSyncResult>('apply_cloud_sync', { previewId, resolutions }),
   agents: () => command<Agent[]>('list_agents'),
