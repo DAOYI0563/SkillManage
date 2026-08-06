@@ -195,6 +195,8 @@ JobManager update
 
 新增状态时同步 Rust 状态机、contract、前端类型、轮询终态、event 消费和 UI 文案。订阅路径必须在 effect cleanup 中调用 `UnlistenFn`。
 
+> **Warning**：前端轮询必须把所有终态（`completed`、`completed_with_errors`、`failed`、`cancelled`）都收敛，否则任一技能失败会让 `analyzeBusy` 永久置忙、轮询无限运行。状态机里 `completed_with_errors`/`failed` 是正常终态，不是意外。
+
 ## 关键业务语义
 
 ### Offline

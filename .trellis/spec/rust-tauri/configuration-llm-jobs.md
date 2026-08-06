@@ -214,6 +214,17 @@ Agent 全部校验通过后再把 `agent_protected_keys` 合并到 snapshot；�
 - 默认测试不得访问真实网络。
 - 真实 LLM 测试必须同时满足 `#[cfg(windows)]` 和显式环境变量开关，参考 `analyzes_real_fixture_when_explicitly_enabled`。
 
+## 真实世界 LLM 兼容（融合 cc-switch 的经验）
+
+把分析能力融合进 cc-switch（fork 二次开发）时，用真实 provider（longcat 中转的 Anthropic 端点）冒烟暴露了几条通用教训，本项目阶段 C 复用分析时同样适用：
+
+- **模型名需要清理上下文扩展后缀**：provider 配置里的模型可能是 `LongCat-2.0[1M]`，其中 `[1M]` 是 Claude Code 上下文扩展标记，Messages API 不接受（HTTP 400 `Unsupported model`）。分析请求前把 `[` 之后截断。`ANTHROPIC_MODEL` 等字段可能带此类后缀。
+- **双协议探测**：Anthropic 原生端点走 `/v1/messages`（Messages API，必须带 `anthropic-version: 2023-06-01` 头）；OpenAI 兼容端点走 `/chat/completions`。判定规则：Claude app + base_url 不含 openrouter/githubcopilot → Anthropic。`base_url` 已含完整端点时不得再拼后缀（防 `.../v1/messages/v1/messages`）。
+- **响应含 `thinking` block**：推理模型（LongCat/Claude）响应 content 是 `thinking` + `text` 混合块数组，且可能把全部 `max_tokens` 花在 thinking 上。解析要跳过 `type=="thinking"` 找 `type=="text"`；全无 text 时拼接 thinking 文本再提取 JSON；`max_tokens` 建议 ≥1024 给推理留空间。
+- **`response_format` 不可盲信**：既有规则已要求"服务不支持则移除重试"，双协议下 Anthropic 端点本来就不支持 OpenAI 的 `response_format`，直接不用。
+- **按 directory 反查 id 再写库**：分析入口拿到的是技能目录名，而 `skills.id` 是 `owner/repo:directory` 或 `local:<name>`，直接 `UPDATE ... WHERE id=目录名` 是 0 行空操作且不报错。写回结果必须用 `LOWER(directory)` 匹配。
+- **真实冒烟**：真实 LLM 测试保持 `#[ignore]` + 显式开关，用本机已配置的 provider 验证端到端（凭据读取→模型解析→协议选择→解析输出），不放进默认测试集。
+
 ## JobManager 状态机
 
 `src-tauri/src/application/jobs.rs` 使用：
