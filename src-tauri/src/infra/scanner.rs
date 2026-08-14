@@ -163,6 +163,11 @@ impl SkillEngine {
         let mut count = 0;
         for entry in entries {
             let path = entry.path();
+            // 跳过内部隐藏目录（删除回收、云同步备份等以 . 开头的目录），
+            // 避免残留目录被扫回数据库。
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
             if !is_skill_dir(&path) {
                 continue;
             }
@@ -344,6 +349,7 @@ fn utc_now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::infra::filesystem::TRASH_PREFIX;
     use std::fs;
     use tempfile::tempdir;
 
@@ -403,6 +409,28 @@ mod tests {
         let error = SkillEngine::new(repo).delete_skill(id).unwrap_err();
         assert!(matches!(error, AppError::InvalidInput(_)));
         assert!(outside.exists());
+    }
+
+    #[test]
+    fn sync_ignores_hidden_directories() {
+        let temp = tempdir().unwrap();
+        let repo = SqliteRepository::new(temp.path().join("db.sqlite"));
+        repo.initialize().unwrap();
+        let root = temp.path().join("skills");
+        fs::create_dir_all(&root).unwrap();
+        let skill = root.join("demo");
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(skill.join("SKILL.md"), "# demo").unwrap();
+        // 模拟删除失败残留的回收目录：包含 SKILL.md，但以 . 开头，不应入库。
+        let trash = root.join(format!("{TRASH_PREFIX}stale"));
+        fs::create_dir_all(&trash).unwrap();
+        fs::write(trash.join("SKILL.md"), "# stale").unwrap();
+        let agent = repo.create_agent("Test", &root).unwrap();
+        let result = SkillEngine::new(repo.clone()).sync_agent(agent.id).unwrap();
+        assert_eq!(result.active, 1);
+        let items = repo.list_skills("all", Some(agent.id)).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].name, "demo");
     }
 
     #[test]

@@ -14,9 +14,7 @@ $releaseRoot = Join-Path $root 'src-tauri\target\release'
 $out = Join-Path $root "artifacts\SkillManage-$version"
 New-Item $out -ItemType Directory -Force | Out-Null
 Copy-Item (Join-Path $releaseRoot 'SkillManage.exe') $out -Force
-Copy-Item (Join-Path $releaseRoot "bundle\nsis\SkillManage_${version}_x64-setup.exe") $out -Force
-Copy-Item (Join-Path $releaseRoot "bundle\msi\SkillManage_${version}_x64_en-US.msi") $out -Force
-Compress-Archive -Path (Join-Path $out 'SkillManage.exe') -DestinationPath (Join-Path $out "SkillManage_${version}_x64-portable.zip") -Force
+# publish only the portable exe (no installers)
 Get-ChildItem $out -File |
   Where-Object Name -ne 'SHA256SUMS.txt' |
   Sort-Object Name |

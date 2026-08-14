@@ -5,4 +5,5 @@ if not defined VSINSTALL echo Visual Studio C++ Build Tools not found. & exit /b
 call "%VSINSTALL%\VC\Auxiliary\Build\vcvars64.bat" >nul
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 cd /d "%~dp0.."
-call npm run tauri:build
+rem build portable exe only (no NSIS/MSI bundling)
+call npm run tauri:build -- --no-bundle
